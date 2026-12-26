@@ -1,6 +1,7 @@
 // Titres des pages, affichés dans l'en-tête et dans la mesure d'usage.
 export const PAGE_TITLES = {
   '/match/:id': 'Feuille de match',
+  '/match-live/:id': 'Match',
   '/tableau-effectif': 'Tableau de l\'effectif',
   '/calendrier': 'Calendrier',
   '/calendrier-visuel': 'Calendrier',

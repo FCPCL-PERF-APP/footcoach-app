@@ -9,6 +9,8 @@ import RichTextarea from '../components/RichTextarea'
 import { htmlToPlainText } from '../lib/richText'
 import { tabPossible, tabReussis, resumeTab } from '../lib/tirsAuBut'
 import { noterPronostics } from '../lib/pronostics'
+import { diffChrono, appliquerDiff, contenuCauserie, nouvelId } from '../lib/suiviLive'
+import { PublierAuxJoueurs, OperateursLive } from '../components/PublicationMatch'
 import { Card, Button, Input, Spinner } from '../components/UI'
 import { THEME } from '../theme'
 import { format, parseISO } from 'date-fns'
@@ -202,6 +204,11 @@ export default function StatsPage() {
     recap_mi_temps: '', mt_axes_amelioration: '', mt_projection: '', mt_note_adjoint: '',
     notes_libres: '',
   })
+  // Dernière version connue de la chronologie en base : un joueur désigné peut y écrire en
+  // même temps, on n'envoie donc que NOS ajouts et retraits par rapport à elle.
+  const chronoBase = useRef([])
+  const [operateurs, setOperateurs] = useState(new Set())
+  const [publie, setPublie] = useState({ compo: false, causerie: false })
   const [uploadingSchema, setUploadingSchema] = useState(null)
   const [schemaError, setSchemaError] = useState('')
 
@@ -279,8 +286,16 @@ export default function StatsPage() {
       setFormation('4-4-2'); setCompo({}); setBanc(['', '', '', '', '']); setCapitaineId('')
     }
     if (jrsActifs.length) setSelectedJoueur(jrsActifs[0].id)
-    const { data: live } = await supabase.from('match_live').select('statut').eq('evenement_id', eventId).maybeSingle()
+    chronoBase.current = rp?.chronologie || []
+    const [{ data: live }, { data: pub }, { data: ops }] = await Promise.all([
+      supabase.from('match_live').select('statut').eq('evenement_id', eventId).maybeSingle(),
+      supabase.from('match_publications').select('compo, causerie').eq('evenement_id', eventId).maybeSingle(),
+      supabase.from('live_operateurs').select('joueur_id').eq('evenement_id', eventId),
+    ])
+    if (eventIdRef.current !== eventId) return
     setLiveStatut(live?.statut || null)
+    setPublie({ compo: !!pub?.compo, causerie: !!pub?.causerie })
+    setOperateurs(new Set((ops || []).map(o => o.joueur_id)))
     setLoading(false)
   }
 
@@ -459,6 +474,13 @@ export default function StatsPage() {
   async function saveRapport() {
     setSaving(true)
     const payload = { evenement_id: eventId, ...formRapport, formation, compo_visuelle: compo, banc, capitaine_id: capitaineId || null }
+    // La chronologie est enregistrée à part, par fusion avec les saisies d'un joueur
+    // désigné. Si la fusion échoue (hors-ligne), elle part avec le reste comme avant, sauf
+    // si un joueur est désigné : l'écraser effacerait ce qu'il a noté.
+    const fusion = await fusionnerChrono(formRapport.chronologie)
+    const chronologie = fusion || payload.chronologie
+    const chronoEnAttente = !fusion && operateurs.size > 0
+    if (fusion || chronoEnAttente) delete payload.chronologie
     let result
     try {
       result = await upsertOrQueue('rapports_match', payload, 'evenement_id')
@@ -470,9 +492,15 @@ export default function StatsPage() {
     setQueueCount(statsQueueCount())
     // Hors-ligne, la synchro se fera à la prochaine ouverture avec réseau, comme pour
     // le calcul des points pronostics (calculerPointsPronostics).
-    if (!result.queued) await recomputeFromChronologie(payload.chronologie)
+    if (!result.queued && !chronoEnAttente) await recomputeFromChronologie(chronologie)
     // Compo/chronologie à jour pour les joueurs qui suivent le match en direct.
-    if (!result.queued && liveStatut) publierLive(payload.chronologie, liveStatut)
+    if (!result.queued && liveStatut && !chronoEnAttente) await publierLive(chronologie, liveStatut)
+    if (!result.queued) await majPublication()
+    if (chronoEnAttente) {
+      setSaving(false); setSavedOffline(result.queued)
+      alert('Le rapport est enregistré, mais pas les faits de jeu : la connexion a été coupée. Garde cette page ouverte et touche « Enregistrer » quand le réseau revient.')
+      return
+    }
     setSaving(false); setSaved(true); setSavedOffline(result.queued); setTimeout(() => setSaved(false), 2000)
     if (!result.queued) loadData()
   }
@@ -515,7 +543,7 @@ export default function StatsPage() {
   // les mêmes faits de jeu.
   function addChronoEvent() {
     if (chronoForm.minute === '') return
-    const entry = { minute: parseInt(chronoForm.minute) || 0, type: chronoForm.type, description: chronoForm.description }
+    const entry = { id: nouvelId(), minute: parseInt(chronoForm.minute) || 0, type: chronoForm.type, description: chronoForm.description }
     if (chronoForm.type === 'but_pour') {
       if (chronoForm.buteur_id) entry.buteur_id = chronoForm.buteur_id
       if (chronoForm.passeur_id) entry.passeur_id = chronoForm.passeur_id
@@ -529,14 +557,64 @@ export default function StatsPage() {
     }
     const next = [...(formRapport.chronologie || []), entry].sort((a, b) => a.minute - b.minute)
     setFormRapport(p => ({ ...p, chronologie: next }))
-    if (liveStatut) publierLive(next, liveStatut)
+    if (liveStatut) diffuserChrono(next)
     setChronoForm({ minute: '', type: chronoForm.type, description: '', buteur_id: '', passeur_id: '', phase: '', joueur_id: '', sortant_id: '', entrant_id: '' })
   }
   function removeChronoEvent(idx) {
     const next = (formRapport.chronologie || []).filter((_, i) => i !== idx)
     setFormRapport(p => ({ ...p, chronologie: next }))
-    if (liveStatut) publierLive(next, liveStatut)
+    if (liveStatut) diffuserChrono(next)
   }
+
+  // Remplace la chronologie affichée par celle du serveur, en gardant ce qui a été saisi
+  // ici depuis `reference` et n'est pas encore envoyé.
+  function adopterChrono(serveur, reference) {
+    chronoBase.current = serveur
+    setFormRapport(p => ({ ...p, chronologie: appliquerDiff(serveur, diffChrono(reference, p.chronologie)) }))
+  }
+  // Envoie nos ajouts et retraits ; renvoie la chronologie à jour, ou null en cas d'échec.
+  async function fusionnerChrono(local) {
+    const { ajouts, retraits } = diffChrono(chronoBase.current, local)
+    const { data, error } = await supabase.rpc('fc_chrono_fusion', { p_evenement: eventId, p_ajouts: ajouts, p_retraits: retraits })
+    if (error || !Array.isArray(data)) { console.error('Fusion chronologie:', error); return null }
+    if (eventIdRef.current === eventId) adopterChrono(data, local)
+    return data
+  }
+  async function diffuserChrono(local) {
+    const fusion = await fusionnerChrono(local)
+    // Sans fusion, publier notre seule version ferait disparaître les saisies du joueur.
+    if (fusion || !operateurs.size) await publierLive(fusion || local, liveStatut)
+  }
+  // Compo et causerie déjà publiées : la copie visible des joueurs suit l'enregistrement.
+  async function majPublication() {
+    const champs = {}
+    if (publie.compo) champs.compo = compoPublique()
+    if (publie.causerie) champs.causerie = contenuCauserie(formRapport)
+    if (!Object.keys(champs).length) return
+    const { error } = await supabase.from('match_publications').upsert({ evenement_id: eventId, ...champs, updated_at: new Date().toISOString() }, { onConflict: 'evenement_id' })
+    if (error) alert('Enregistré, mais la version visible par les joueurs n\'a pas été mise à jour : ' + error.message)
+  }
+
+  // Un joueur est désigné : ses saisies (et le démarrage du direct) arrivent ici toutes seules.
+  const aOperateur = operateurs.size > 0
+  useEffect(() => {
+    if (!aOperateur) return
+    let actif = true
+    async function relire() {
+      const [{ data: rp, error }, { data: live }] = await Promise.all([
+        supabase.from('rapports_match').select('chronologie').eq('evenement_id', eventId).maybeSingle(),
+        supabase.from('match_live').select('statut').eq('evenement_id', eventId).maybeSingle(),
+      ])
+      if (!actif || error) return
+      adopterChrono(rp?.chronologie || [], chronoBase.current)
+      setLiveStatut(live?.statut || null)
+    }
+    const timer = setInterval(relire, 15000)
+    const sub = supabase.channel(`stats-live-${eventId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_live', filter: `evenement_id=eq.${eventId}` }, relire)
+      .subscribe()
+    return () => { actif = false; clearInterval(timer); supabase.removeChannel(sub) }
+  }, [aOperateur, eventId])
 
   // Version publique de la chronologie : uniquement minute, type et noms courts — jamais
   // les descriptions ni les notes du rapport (qui restent privées au staff).
@@ -547,6 +625,7 @@ export default function StatsPage() {
     }
     return (chrono || []).filter(e => e.type !== 'autre').map(e => ({
       minute: e.minute, type: e.type,
+      ...(e.id ? { id: e.id } : {}), ...(e.saisi_par ? { par_joueur: true } : {}),
       ...(e.type === 'but_pour' ? { buteur: nom(e.buteur_id), passeur: nom(e.passeur_id) } : {}),
       ...(e.type === 'carton_jaune' || e.type === 'carton_rouge' || e.type === 'penalty_rate' ? { joueur: nom(e.joueur_id) } : {}),
       ...(e.type === 'changement' ? { sortant: nom(e.sortant_id), entrant: nom(e.entrant_id) } : {}),
@@ -583,7 +662,9 @@ export default function StatsPage() {
 
   async function changerStatutLive(statut) {
     setLiveBusy(true)
-    const error = await publierLive(formRapport.chronologie, statut)
+    const fusion = await fusionnerChrono(formRapport.chronologie)
+    if (!fusion && operateurs.size) { setLiveBusy(false); alert('Pas de connexion : réessaie dans un instant.'); return }
+    const error = await publierLive(fusion || formRapport.chronologie, statut)
     setLiveBusy(false)
     if (error) { alert('Diffusion impossible : ' + error.message); return }
     const demarrage = !liveStatut
@@ -1228,6 +1309,12 @@ export default function StatsPage() {
           </div>
         </Card>
       )}
+      {activeTab === 'compo' && (
+        <div style={{ marginTop: 12 }}>
+          <PublierAuxJoueurs evenementId={eventId} champ="compo" contenu={compoPublique()} publie={publie.compo}
+            onChange={v => setPublie(p => ({ ...p, compo: v }))} />
+        </div>
+      )}
 
       {showShareRapport && (() => {
         const membres = staffList.filter(m => m.auth_id && m.auth_id !== moiAuthId)
@@ -1329,6 +1416,8 @@ export default function StatsPage() {
               </>
             )}
           </Card>
+
+          <OperateursLive evenementId={eventId} joueurs={joueurs} operateurs={operateurs} onChange={setOperateurs} />
 
           <Card>
             <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>Disposition terrain</p>
@@ -1479,6 +1568,7 @@ export default function StatsPage() {
                   if (ev2.joueur_id) details.push(nom(ev2.joueur_id))
                   if (ev2.sortant_id || ev2.entrant_id) details.push(`${nom(ev2.sortant_id) || '?'} → ${nom(ev2.entrant_id) || '?'}`)
                   if (ev2.phase) details.push(PHASES_BUT.find(p => p.key === ev2.phase)?.label)
+                  if (ev2.saisi_par) details.push(`noté par ${nom(ev2.saisi_par) || 'un joueur'}`)
                   return (
                     <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 8, marginBottom: 4, background: t.bg }}>
                       <strong style={{ fontSize: 12, color: t.color, minWidth: 30 }}>{ev2.minute}'</strong>
@@ -1521,6 +1611,8 @@ export default function StatsPage() {
       {/* RAPPORT */}
       {activeTab === 'rapport' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <PublierAuxJoueurs evenementId={eventId} champ="causerie" contenu={contenuCauserie(formRapport)} publie={publie.causerie}
+            onChange={v => setPublie(p => ({ ...p, causerie: v }))} />
           {/* Avant-match : ce qui est préparé/annoncé avant le coup d'envoi */}
           <Card>
             <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>Avant-match</p>

@@ -133,7 +133,12 @@ function ScoreEtape({ f, id, recharger, navigate }) {
         {champ(adv, setAdv, 'Adversaire')}
       </div>
       {depuisLive
-        ? <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>Score calculé depuis le suivi live.</p>
+        ? (f.score?.buts_marques == null && f.score?.buts_encaisses == null
+            ? <>
+                <p style={{ fontSize: 12, marginBottom: 8 }}>Le suivi live indique {chrono.filter(e => e.type === 'but_pour').length}-{chrono.filter(e => e.type === 'but_contre').length}. Relis les faits de jeu et touche « Enregistrer » pour valider le score et les stats.</p>
+                <button onClick={() => navigate(`/stats/${id}?onglet=suivi`)} style={btnPrincipal}>Relire le suivi live</button>
+              </>
+            : <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>Score calculé depuis le suivi live.</p>)
         : <button onClick={enregistrer} disabled={envoi || nous === '' || adv === ''} style={btnPrincipal}><Save size={13} /> {envoi ? 'Enregistrement…' : 'Enregistrer le score'}</button>}
       {f.event?.match_type === 'coupe' && nul && (
         <p style={{ fontSize: 11, marginTop: 8 }}>

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase, authHeaders } from '../lib/supabase'
 import { resumeTab } from '../lib/tirsAuBut'
+import { etatsMatchs, libelleMatch } from '../lib/matchJoueur'
 import { savePresenceOrQueue, flushQueue, getQueueCount } from '../lib/offlineQueue'
 import { useAuth } from '../hooks/useAuth'
 import { avecJoueurs } from '../lib/joueursEquipe'
@@ -378,8 +379,9 @@ function EventCard({ ev, isCoach, isAdjoint, isJoueur, navigate, past = false, p
   const [showConvoques, setShowConvoques] = useState(false)
   const [listeConvoques, setListeConvoques] = useState(null)
   const [score, setScore] = useState(null)
-  // Match diffusé en direct par le coach (cf. MatchLivePage) : bouton « Suivre en direct ».
+  // Direct, compo/causerie publiées ou suivi à tenir (cf. MatchLivePage) : bouton vers la page match.
   const [live, setLive] = useState(null)
+  const enDirect = !!live?.statut && live.statut !== 'termine'
   const date = parseISO(ev.date_heure)
   const dateStr = format(date, "EEE d MMM · HH'h'mm", { locale: fr })
 
@@ -393,8 +395,8 @@ function EventCard({ ev, isCoach, isAdjoint, isJoueur, navigate, past = false, p
   }, [ev.id, ev.type, isStaff, isJoueur, profile?.id])
 
   async function loadLive() {
-    const { data } = await supabase.from('match_live').select('statut').eq('evenement_id', ev.id).maybeSingle()
-    setLive(data || null)
+    const etats = await etatsMatchs(isJoueur ? profile?.id : null, ev.id)
+    setLive(etats.get(ev.id) || null)
   }
 
   async function loadScore() {
@@ -620,15 +622,15 @@ function EventCard({ ev, isCoach, isAdjoint, isJoueur, navigate, past = false, p
       {/* Boutons STAFF (coach + adjoint/préparateur/gardien) — icône colorée par
           catégorie pour les distinguer d'un coup d'œil, au lieu d'une rangée de
           pilules grises identiques. */}
-      {live && (
+      {libelleMatch(live) && (
         <button onClick={() => navigate(`/match-live/${ev.id}`)} style={{
           width: '100%', marginTop: 8, padding: '9px 10px', borderRadius: 10, border: 'none', cursor: 'pointer',
-          background: live.statut === 'termine' ? 'var(--bg-secondary)' : 'var(--danger-bg)',
-          color: live.statut === 'termine' ? 'var(--text-secondary)' : 'var(--danger)',
+          background: enDirect ? 'var(--danger-bg)' : 'var(--primary-bg)',
+          color: enDirect ? 'var(--danger)' : 'var(--primary)',
           fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
         }}>
-          {live.statut !== 'termine' && <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--danger)', display: 'inline-block' }} />}
-          {live.statut === 'termine' ? 'Revoir le déroulé du match' : 'Suivre en direct'}
+          {enDirect && <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--danger)', display: 'inline-block' }} />}
+          {libelleMatch(live)}
         </button>
       )}
       {isStaff && (

@@ -9,6 +9,7 @@ import {
   HelpCircle, FileText, AlertTriangle, Heart, Radio, CheckCircle2, Bandage, ArrowRight, Trophy
 } from 'lucide-react'
 import MaSemaineCard from '../components/MaSemaineCard'
+import MatchDuMoment from '../components/MatchDuMoment'
 
 export default function DashboardJoueurPage() {
   const { profile } = useAuth()
@@ -158,6 +159,9 @@ export default function DashboardJoueurPage() {
           )}
         </Card>
       )}
+
+      {/* Match proche : suivi live à tenir, direct, compo et causerie publiées */}
+      <MatchDuMoment joueurId={joueurId} />
 
       {/* MA SEMAINE — bilan 7 jours + mot du coach */}
       <MaSemaineCard joueurId={joueurId} />

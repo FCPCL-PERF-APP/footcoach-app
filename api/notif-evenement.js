@@ -1,5 +1,5 @@
 import webpush from 'web-push'
-import { adminClient, requireCoach, sendPushToSubscriptions, captureError } from './_lib.js'
+import { adminClient, requireCoach, requireUser, sendPushToSubscriptions, captureError } from './_lib.js'
 
 const supabase = adminClient()
 
@@ -17,10 +17,9 @@ webpush.setVapidDetails(
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const user = await requireCoach(req, supabase)
+  const { titre, dateStr, reschedule, matchLiveId } = req.body || {}
+  const user = await requireCoach(req, supabase) || (matchLiveId ? await requireOperateur(req, matchLiveId) : null)
   if (!user) return res.status(403).json({ error: 'Réservé au coach' })
-
-  const { titre, dateStr, reschedule, matchLiveId } = req.body
 
   // Mode "match en direct" (fonction réutilisée plutôt qu'un nouveau fichier : le plan
   // Vercel limite le nombre de fonctions serverless) — prévient les JOUEURS que la
@@ -69,4 +68,19 @@ export default async function handler(req, res) {
     captureError(err, { endpoint: 'notif-evenement' })
     res.status(500).json({ error: err.message })
   }
+}
+
+// Joueur désigné par le staff pour ce match, direct tout juste démarré (la base a déjà
+// vérifié le jour du match au démarrage) : il ne peut rien notifier d'autre.
+async function requireOperateur(req, evenementId) {
+  const user = await requireUser(req, supabase)
+  if (!user) return null
+  const [{ data: joueur }, { data: live }] = await Promise.all([
+    supabase.from('joueurs').select('id').eq('auth_id', user.id).maybeSingle(),
+    supabase.from('match_live').select('statut').eq('evenement_id', evenementId).maybeSingle(),
+  ])
+  if (!joueur || live?.statut !== 'en_cours') return null
+  const { data: op } = await supabase.from('live_operateurs').select('joueur_id')
+    .eq('evenement_id', evenementId).eq('joueur_id', joueur.id).maybeSingle()
+  return op ? user : null
 }

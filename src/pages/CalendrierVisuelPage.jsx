@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { resultatMatch } from '../lib/resultats'
+import { etatsMatchs, libelleMatch } from '../lib/matchJoueur'
 import { useAuth } from '../hooks/useAuth'
 import { THEME } from '../theme'
 import { format, parseISO, startOfMonth, endOfMonth, eachDayOfInterval,
@@ -16,7 +17,7 @@ const RES_LABEL = { V: 'Victoire', N: 'Nul', D: 'Défaite' }
 
 export default function CalendrierVisuelPage() {
   const navigate = useNavigate()
-  const { isCoach, isAdjoint, isJoueur } = useAuth()
+  const { isCoach, isAdjoint, isJoueur, profile } = useAuth()
   const isStaff = isCoach || isAdjoint
   const [events, setEvents] = useState([])
   const [currentMonth, setCurrentMonth] = useState(new Date())
@@ -25,7 +26,12 @@ export default function CalendrierVisuelPage() {
   // Résultats des matchs déjà joués, par événement (score saisi dans Stats > Collectif).
   const [resultats, setResultats] = useState({})
 
+  // Côté joueur : matchs dont le direct, la compo ou la causerie sont ouverts.
+  const [etats, setEtats] = useState(new Map())
+  const joueurId = isJoueur ? profile?.id : null
+
   useEffect(() => { loadEvents() }, [])
+  useEffect(() => { if (joueurId) etatsMatchs(joueurId).then(setEtats, () => {}) }, [joueurId])
 
   async function loadEvents() {
     const [{ data }, { data: scores }] = await Promise.all([
@@ -218,6 +224,10 @@ export default function CalendrierVisuelPage() {
                   {isStaff && (
                     <button onClick={() => navigate(`/rpe?event=${ev.id}`)}
                       style={{ padding: '5px 10px', borderRadius: 8, border: '0.5px solid var(--border)', background: 'transparent', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}><Heart size={11} /> RPE</button>
+                  )}
+                  {isJoueur && libelleMatch(etats.get(ev.id)) && (
+                    <button onClick={() => navigate(`/match-live/${ev.id}`)}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: 10, border: 'none', background: 'var(--primary)', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{libelleMatch(etats.get(ev.id))}</button>
                   )}
                   {isJoueur && (
                     <button onClick={() => navigate('/mon-suivi')}

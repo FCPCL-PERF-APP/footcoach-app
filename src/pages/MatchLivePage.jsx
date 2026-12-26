@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { format, parseISO } from 'date-fns'
+import { fr } from 'date-fns/locale'
 import { supabase } from '../lib/supabase'
 import { Card, Spinner } from '../components/UI'
-import { ArrowLeft, Radio, Goal, RefreshCw, Square } from 'lucide-react'
+import { ArrowLeft, Radio, Goal, RefreshCw, Square, X } from 'lucide-react'
+import SaisieLive from '../components/SaisieLive'
+import { useAuth } from '../hooks/useAuth'
+import { toEditorHtml } from '../lib/richText'
+import { TEXTES_CAUSERIE, SCHEMAS_CPA, saisieOuverte } from '../lib/suiviLive'
 
 const STATUTS = {
   en_cours:   { label: '1ère mi-temps', live: true },
@@ -104,35 +110,90 @@ function Fait({ f }) {
   return null
 }
 
-// Suivi du match en direct, ouvert à tous les joueurs connectés (absents, blessés, non
-// convoqués...). Alimenté par le coach depuis Suivi live (StatsPage) ; se met à jour tout
+function Schema({ src, titre }) {
+  return (
+    <a href={src} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 8 }}>
+      <img src={src} alt={`Schéma — ${titre}`} loading="lazy" style={{ width: '100%', borderRadius: 10, border: '0.5px solid var(--border)', display: 'block' }} />
+    </a>
+  )
+}
+
+// Causerie publiée par le staff : texte mis en forme (toEditorHtml le nettoie) et schémas.
+function Causerie({ c }) {
+  const cpa = SCHEMAS_CPA.filter(([k]) => c[k])
+  return (
+    <>
+      {TEXTES_CAUSERIE.filter(([texte, , schema]) => c[texte] || c[schema]).map(([texte, titre, schema]) => (
+        <Card key={texte}>
+          <p style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>{titre}</p>
+          {c[texte] && <div style={{ fontSize: 14, lineHeight: 1.55, overflowWrap: 'anywhere' }} dangerouslySetInnerHTML={{ __html: toEditorHtml(c[texte]) }} />}
+          {schema && c[schema] && <Schema src={c[schema]} titre={titre} />}
+        </Card>
+      ))}
+      {cpa.length > 0 && (
+        <Card>
+          <p style={{ fontSize: 13, fontWeight: 700 }}>Coups de pied arrêtés</p>
+          {cpa.map(([k, titre]) => (
+            <div key={k} style={{ marginTop: 10 }}>
+              <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{titre}</p>
+              <Schema src={c[k]} titre={titre} />
+            </div>
+          ))}
+        </Card>
+      )}
+    </>
+  )
+}
+
+const Vide = ({ children }) => <Card><p style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: 20 }}>{children}</p></Card>
+
+// Page match ouverte à tous les comptes : direct (score, faits de jeu), compo et causerie
+// publiées par le staff. Un joueur désigné y tient aussi le suivi live. Se met à jour tout
 // seul (Realtime + relecture toutes les 15 s au cas où la connexion temps réel décroche).
 export default function MatchLivePage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const { profile, isJoueur } = useAuth()
+  const joueurId = isJoueur ? profile?.id : null
   const [event, setEvent] = useState(null)
   const [live, setLive] = useState(undefined) // undefined = chargement, null = pas de diffusion
-  const [, setTick] = useState(0)
+  const [publication, setPublication] = useState(null)
+  const [operateur, setOperateur] = useState(false)
+  const [onglet, setOnglet] = useState(null)
+
+  const charger = useCallback(async () => {
+    const [{ data: ev }, { data: l }, { data: pub }, { data: op }] = await Promise.all([
+      supabase.from('evenements').select('titre, domicile, date_heure').eq('id', id).maybeSingle(),
+      supabase.from('match_live').select('*').eq('evenement_id', id).maybeSingle(),
+      supabase.from('match_publications').select('compo, causerie').eq('evenement_id', id).maybeSingle(),
+      joueurId ? supabase.from('live_operateurs').select('joueur_id').eq('evenement_id', id).eq('joueur_id', joueurId).maybeSingle() : { data: null },
+    ])
+    return { ev, l, pub, op }
+  }, [id, joueurId])
+  const appliquer = useCallback(({ ev, l, pub, op }) => {
+    setEvent(ev); setLive(l || null); setPublication(pub || null); setOperateur(!!op)
+  }, [])
 
   useEffect(() => {
     let actif = true
-    async function charger() {
-      const [{ data: ev }, { data: l }] = await Promise.all([
-        supabase.from('evenements').select('titre, domicile, date_heure').eq('id', id).maybeSingle(),
-        supabase.from('match_live').select('*').eq('evenement_id', id).maybeSingle(),
-      ])
-      if (!actif) return
-      setEvent(ev); setLive(l || null)
-    }
-    charger()
-    const timer = setInterval(() => { charger(); setTick(t => t + 1) }, 15000)
+    const maj = () => charger().then(d => { if (actif) appliquer(d) }, () => {})
+    maj()
+    const timer = setInterval(maj, 15000)
     const sub = supabase.channel(`match-live-${id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_live', filter: `evenement_id=eq.${id}` }, charger)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_live', filter: `evenement_id=eq.${id}` }, maj)
       .subscribe()
     return () => { actif = false; clearInterval(timer); supabase.removeChannel(sub) }
-  }, [id])
+  }, [id, charger, appliquer])
 
   if (live === undefined) return <div style={{ padding: 12 }}><Spinner /></div>
+
+  const recharger = async () => appliquer(await charger())
+  async function retirer(faitId) {
+    if (!window.confirm('Retirer ce fait de jeu ?')) return
+    const { error } = await supabase.rpc('fc_live_retirer', { p_evenement: id, p_id: faitId })
+    if (error) { alert(error.message); return }
+    recharger()
+  }
 
   const adversaire = (event?.titre || '').replace(/^vs\s+/i, '') || 'Adversaire'
   const st = STATUTS[live?.statut] || STATUTS.en_cours
@@ -142,46 +203,74 @@ export default function MatchLivePage() {
   const [dom, ext] = domicile ? [gauche, droite] : [droite, gauche]
   const faits = [...(live?.faits || [])].sort((a, b) => b.minute - a.minute)
   const maj = live?.updated_at ? new Date(live.updated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : null
+  const compo = publication?.compo || live?.compo
+  const causerie = publication?.causerie
+  // Ouverture sur ce qui est disponible : direct, sinon compo, sinon causerie.
+  const actif = onglet || (live || operateur ? 'direct' : compo ? 'compo' : causerie ? 'causerie' : 'direct')
 
   return (
     <div style={{ padding: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-        <button onClick={() => navigate(-1)} style={{ border: 'none', background: 'none', cursor: 'pointer', display: 'flex' }}><ArrowLeft size={20} color="var(--primary)" /></button>
-        <p style={{ fontSize: 16, fontWeight: 700 }}>Match en direct</p>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+        <button onClick={() => navigate(-1)} aria-label="Retour" style={{ border: 'none', background: 'none', cursor: 'pointer', display: 'flex' }}><ArrowLeft size={20} color="var(--primary)" /></button>
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ fontSize: 16, fontWeight: 700 }}>{event?.titre || 'Match'}</h1>
+          {event?.date_heure && <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{format(parseISO(event.date_heure), "EEEE d MMMM · HH'h'mm", { locale: fr })}</p>}
+        </div>
       </div>
 
-      {!live ? (
-        <Card><p style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: 20 }}>
-          Le suivi en direct n'est pas (ou plus) diffusé pour ce match.
-        </p></Card>
-      ) : (
-        <>
-          <div style={{ background: 'var(--gradient)', borderRadius: 16, padding: '16px 14px', marginBottom: 14, color: '#fff' }}>
-            <p style={{ fontSize: 11, textAlign: 'center', marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: .9 }}>
-              {st.live && <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#EF4444', display: 'inline-block' }} />}
-              <Radio size={12} /> {st.live ? 'EN DIRECT' : 'TERMINÉ'} · {st.label}
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10 }}>
-              <p style={{ fontSize: 13, fontWeight: 600, textAlign: 'right' }}>{dom.nom}</p>
-              <p style={{ fontSize: 34, fontWeight: 800, letterSpacing: 2 }}>{dom.score} - {ext.score}</p>
-              <p style={{ fontSize: 13, fontWeight: 600 }}>{ext.nom}</p>
-            </div>
-            {maj && <p style={{ fontSize: 10, textAlign: 'center', marginTop: 10, opacity: .7 }}>Mis à jour à {maj} · actualisation automatique</p>}
-          </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 12 }}>
+        {[['direct', 'Direct'], ['compo', 'Compo'], ['causerie', 'Causerie']].map(([k, l]) => (
+          <button key={k} onClick={() => setOnglet(k)} aria-pressed={actif === k} style={{
+            padding: '9px 4px', borderRadius: 10, fontSize: 13, cursor: 'pointer', fontWeight: actif === k ? 700 : 500,
+            border: `1px solid ${actif === k ? 'var(--primary)' : 'var(--border)'}`, background: actif === k ? 'var(--primary-bg)' : 'var(--bg-card)',
+            color: actif === k ? 'var(--primary)' : 'var(--text-secondary)',
+          }}>{l}</button>
+        ))}
+      </div>
 
-          {live.compo && (
-            <Card>
-              <p style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Composition · {live.compo.formation}</p>
-              <CompoTerrain compo={live.compo} />
-            </Card>
+      {actif === 'compo' && (compo ? (
+        <Card>
+          <p style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Composition · {compo.formation}</p>
+          <CompoTerrain compo={compo} />
+        </Card>
+      ) : <Vide>La compo n'est pas encore publiée.</Vide>)}
+
+      {actif === 'causerie' && (causerie ? <Causerie c={causerie} /> : <Vide>La causerie n'est pas encore publiée.</Vide>)}
+
+      {actif === 'direct' && (
+        <>
+          {live && (
+            <div style={{ background: 'var(--gradient)', borderRadius: 16, padding: '16px 14px', marginBottom: 14, color: '#fff' }}>
+              <p style={{ fontSize: 11, textAlign: 'center', marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: .9 }}>
+                {st.live && <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#EF4444', display: 'inline-block' }} />}
+                <Radio size={12} /> {st.live ? 'EN DIRECT' : 'TERMINÉ'} · {st.label}
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10 }}>
+                <p style={{ fontSize: 13, fontWeight: 600, textAlign: 'right' }}>{dom.nom}</p>
+                <p style={{ fontSize: 34, fontWeight: 800, letterSpacing: 2 }}>{dom.score} - {ext.score}</p>
+                <p style={{ fontSize: 13, fontWeight: 600 }}>{ext.nom}</p>
+              </div>
+              {maj && <p style={{ fontSize: 10, textAlign: 'center', marginTop: 10, opacity: .7 }}>Mis à jour à {maj} · actualisation automatique</p>}
+            </div>
           )}
 
-          <Card>
-            <p style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Faits de jeu</p>
-            {faits.length === 0
-              ? <p style={{ fontSize: 12, color: 'var(--text-muted)', padding: '10px 0' }}>Rien à signaler pour l'instant.</p>
-              : faits.map((f, i) => <Fait key={i} f={f} />)}
-          </Card>
+          {operateur && event && <SaisieLive evenementId={id} dateHeure={event.date_heure} live={live} recharger={recharger} />}
+
+          {live ? (
+            <Card>
+              <p style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Faits de jeu</p>
+              {faits.length === 0
+                ? <p style={{ fontSize: 12, color: 'var(--text-muted)', padding: '10px 0' }}>Rien à signaler pour l'instant.</p>
+                : faits.map((f, i) => (
+                  <div key={f.id || i} style={{ display: 'flex', alignItems: 'center' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}><Fait f={f} /></div>
+                    {operateur && f.par_joueur && saisieOuverte(event?.date_heure) && (
+                      <button onClick={() => retirer(f.id)} aria-label={`Retirer le fait de la ${f.minute}e minute`} style={{ border: 'none', background: 'none', padding: 8, cursor: 'pointer', display: 'flex', color: 'var(--text-muted)' }}><X size={15} /></button>
+                    )}
+                  </div>
+                ))}
+            </Card>
+          ) : !operateur && <Vide>Le direct n'a pas commencé.</Vide>}
         </>
       )}
     </div>
