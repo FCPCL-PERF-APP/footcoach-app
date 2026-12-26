@@ -362,7 +362,9 @@ export default function FicheJoueurPage() {
   const statsOfficielles = statsHistory.filter(s => s.evenements?.match_type !== 'preparation')
   const totalButs = statsOfficielles.reduce((s, r) => s + (r.buts || 0), 0)
   const totalPD = statsOfficielles.reduce((s, r) => s + (r.passes_decisives || 0), 0)
-  const noteMoy = statsOfficielles.length ? (statsOfficielles.reduce((s, r) => s + (r.note || 0), 0) / statsOfficielles.length).toFixed(1) : '—'
+  // Seuls les matchs notés comptent : un match sans note ne vaut pas 0.
+  const notes = statsOfficielles.map(s => s.note).filter(n => n != null)
+  const noteMoy = notes.length ? (notes.reduce((a, b) => a + b, 0) / notes.length).toFixed(1) : '—'
   const blessureActive = blessures.find(b => !b.date_retour_effective)
   // Répartition des présences aux entraînements — présent/extérieur comptent comme
   // investissement, les blessures sont exclues du taux d'engagement (absence non choisie)

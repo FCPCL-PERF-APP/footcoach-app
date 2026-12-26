@@ -2,9 +2,10 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { PageHeader, IconTile } from '../components/UI'
 import { THEME, CAT_COLORS } from '../theme'
-import { BarChart3, Trophy, Award, TrendingUp, Scale, TrendingDown, Smartphone, Download, ChevronRight, CalendarDays } from 'lucide-react'
+import { BarChart3, Trophy, Award, TrendingUp, Scale, TrendingDown, Smartphone, Download, ChevronRight, CalendarDays, Table2 } from 'lucide-react'
 
 const ANALYSES = [
+  { path: '/tableau-effectif', icon: Table2, cat: 'teal', label: "Tableau de l'effectif", desc: 'Toutes les stats de tous les joueurs, avec les moyennes de l\'équipe' },
   { path: '/stats-matchs',    icon: BarChart3, cat: 'blue', label: 'Bilan des matchs',        desc: 'Résultats, buts marqués et encaissés par période' },
   { path: '/presences-recap', icon: CalendarDays, cat: 'cyan', label: 'Présences entraînements', desc: 'Récap hebdo/mensuel — qui a suivi la préparation' },
   { path: '/bilan-saison',    icon: Trophy, cat: 'amber', label: 'Bilan de saison',         desc: 'Trophées individuels et stats collectives de la saison' },

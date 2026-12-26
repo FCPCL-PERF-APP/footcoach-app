@@ -27,7 +27,7 @@ export const ACCES_PAGES = {
   '/presences-recap': 'staff', '/charge-hebdo': 'staff', '/comparatif': 'staff',
   '/bilan-saison': 'staff', '/correlation': 'staff', '/mon-profil': 'staff',
   '/tirage-au-sort': 'staff', '/classement': 'staff', '/stats-matchs': 'staff',
-  '/analyse': 'staff', '/joueurs/:id/radar': 'staff',
+  '/analyse': 'staff', '/tableau-effectif': 'staff', '/joueurs/:id/radar': 'staff',
 
   '/joueurs/nouveau': 'coach', '/joueurs/import': 'coach', '/archive-saison': 'coach',
   '/stats-connexion': 'coach', '/export': 'coach',

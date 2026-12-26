@@ -25,6 +25,7 @@ const MessagesPage           = lazy(() => import('./pages/MessagesPage'))
 const DashboardPage          = lazy(() => import('./pages/DashboardPage'))
 const DashboardStatsPage     = lazy(() => import('./pages/DashboardStatsPage'))
 const AnalysePage            = lazy(() => import('./pages/AnalysePage'))
+const TableauEffectifPage    = lazy(() => import('./pages/TableauEffectifPage'))
 const DashboardJoueurPage    = lazy(() => import('./pages/DashboardJoueurPage'))
 const RessourcesPage         = lazy(() => import('./pages/RessourcesPage'))
 const StaffPage              = lazy(() => import('./pages/StaffPage'))
@@ -212,6 +213,7 @@ function AppContent() {
           <Route path="/stats-connexion" element={garde('/stats-connexion', <StatsConnexionPage />)} />
           <Route path="/stats-matchs" element={garde('/stats-matchs', <DashboardStatsPage />)} />
           <Route path="/analyse" element={garde('/analyse', <AnalysePage />)} />
+          <Route path="/tableau-effectif" element={garde('/tableau-effectif', <TableauEffectifPage />)} />
           <Route path="/export" element={garde('/export', <ExportDonneesPage />)} />
           <Route path="/joueurs/:id/radar" element={garde('/joueurs/:id/radar', <RadarJoueurPage />)} />
 <Route path="*" element={<Navigate to={defaultRoute} replace />} />

@@ -1,24 +1,12 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { toutLire } from '../lib/toutLire'
+import { toCSV, downloadCSV } from '../lib/csv'
 import { Card, PageHeader, Button, Spinner, IconTile } from '../components/UI'
 import { THEME, CAT_COLORS } from '../theme'
 import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import { Download, Users, Heart, Radio, Swords, Calendar, Lightbulb } from 'lucide-react'
-
-function toCSV(headers, rows) {
-  const escape = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-  return [headers.map(escape).join(';'), ...rows.map(r => r.map(escape).join(';'))].join('\n')
-}
-
-function downloadCSV(content, filename) {
-  const blob = new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = filename; a.click()
-  URL.revokeObjectURL(url)
-}
 
 export default function ExportDonneesPage() {
   const [loading, setLoading] = useState(false)
