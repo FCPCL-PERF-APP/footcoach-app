@@ -10,9 +10,9 @@ export function libelleMatch(etat) {
   return statut === 'termine' ? 'Revoir le déroulé du match' : null
 }
 
-// Map evenement_id → { statut, publie, operateur }. `evenementId` : limite à un match.
-export async function etatsMatchs(joueurId, evenementId = null) {
-  const pour = q => (evenementId ? q.eq('evenement_id', evenementId) : q)
+// Map evenement_id → { statut, publie, operateur }. `ids` : limite à ces matchs.
+export async function etatsMatchs(joueurId, ids = null) {
+  const pour = q => (ids ? q.in('evenement_id', ids) : q)
   const [{ data: lives }, { data: pubs }, { data: ops }] = await Promise.all([
     pour(supabase.from('match_live').select('evenement_id, statut')),
     pour(supabase.from('match_publications').select('evenement_id').or('compo.not.is.null,causerie.not.is.null')),

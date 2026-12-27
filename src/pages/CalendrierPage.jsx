@@ -5,7 +5,9 @@ import { useEquipeVue } from '../hooks/useEquipeVue'
 import FiltreGroupe from '../components/FiltreGroupe'
 import { supabase, authHeaders } from '../lib/supabase'
 import { resumeTab } from '../lib/tirsAuBut'
-import { etatsMatchs, libelleMatch } from '../lib/matchJoueur'
+import { libelleMatch } from '../lib/matchJoueur'
+import { compterPresences } from '../lib/agendaDetails'
+import { useDetailsAgenda } from '../hooks/useDetailsAgenda'
 import SuiviRetoursCard from '../components/SuiviRetoursCard'
 import { savePresenceOrQueue, flushQueue, getQueueCount } from '../lib/offlineQueue'
 import { useAuth } from '../hooks/useAuth'
@@ -28,6 +30,9 @@ const MATCH_TYPE_LABELS = {
   preparation: { label: 'Préparation',  cat: 'cyan' },
 }
 
+// Cartes « À venir » affichées d'un coup ; la suite vient avec « Voir plus ».
+const PAR_PAGE = 12
+
 export default function CalendrierPage() {
   const { isCoach, isAdjoint, isJoueur, profile } = useAuth()
   const navigate = useNavigate()
@@ -41,6 +46,7 @@ export default function CalendrierPage() {
   const [filterType, setFilterType] = useState('tous')
   const [filterPeriode, setFilterPeriode] = useState('avenir')
   const [selectedPastEvent, setSelectedPastEvent] = useState('')
+  const [nbVisibles, setNbVisibles] = useState(PAR_PAGE)
   const [editingEvent, setEditingEvent] = useState(null)
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [form, setForm] = useState({
@@ -198,6 +204,9 @@ export default function CalendrierPage() {
   // Événement passé affiché : celui choisi, sinon le plus récent de la liste filtrée.
   const selectedPastEventData = past.find(e => e.id === selectedPastEvent) || past[0]
 
+  const affiches = filterPeriode === 'avenir' ? upcoming.slice(0, nbVisibles) : selectedPastEventData ? [selectedPastEventData] : []
+  const [details, majDetails] = useDetailsAgenda(affiches, joueurId, isCoach || isAdjoint || !!joueurId)
+
   function formatEventLabel(ev) {
     if (!ev) return ''
     const dateStr = ev.date_heure ? format(parseISO(ev.date_heure), 'd MMM yyyy', { locale: fr }) : ''
@@ -353,12 +362,17 @@ export default function CalendrierPage() {
             upcoming.length === 0 ? (
               <Card><p style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: 20 }}>Aucun événement à venir.{isCoach && ' Clique sur "+ Ajouter".'}</p></Card>
             ) : (
-              upcoming.map(ev => (
-                <EventCard key={ev.id} ev={ev} isCoach={isCoach} isAdjoint={isAdjoint} isJoueur={isJoueur}
+              affiches.map(ev => (
+                <EventCard key={ev.id} ev={ev} details={details[ev.id]} majDetails={majDetails} isCoach={isCoach} isAdjoint={isAdjoint} isJoueur={isJoueur}
                   navigate={navigate} profile={profile}
                   onEdit={startEdit} onDelete={() => setDeleteConfirm(ev)} onDuplicate={duplicateEvent} />
               ))
             )
+          )}
+          {filterPeriode === 'avenir' && upcoming.length > nbVisibles && (
+            <Button style={{ width: '100%' }} onClick={() => setNbVisibles(n => n + PAR_PAGE)}>
+              Voir plus ({upcoming.length - nbVisibles})
+            </Button>
           )}
 
           {/* PASSÉS — menu déroulant */}
@@ -377,7 +391,7 @@ export default function CalendrierPage() {
                   </select>
                 </div>
                 {selectedPastEventData && (
-                  <EventCard ev={selectedPastEventData} isCoach={isCoach} isAdjoint={isAdjoint} isJoueur={isJoueur}
+                  <EventCard key={selectedPastEventData.id} ev={selectedPastEventData} details={details[selectedPastEventData.id]} majDetails={majDetails} isCoach={isCoach} isAdjoint={isAdjoint} isJoueur={isJoueur}
                     navigate={navigate} profile={profile}
                     onEdit={startEdit} onDelete={() => setDeleteConfirm(selectedPastEventData)} onDuplicate={duplicateEvent} past />
                 )}
@@ -390,41 +404,22 @@ export default function CalendrierPage() {
   )
 }
 
-function EventCard({ ev, isCoach, isAdjoint, isJoueur, navigate, past = false, profile, onEdit, onDelete, onDuplicate }) {
+function EventCard({ ev, details, majDetails, isCoach, isAdjoint, isJoueur, navigate, past = false, profile, onEdit, onDelete, onDuplicate }) {
   const isStaff = isCoach || isAdjoint
-  const [presenceCount, setPresenceCount] = useState(null)
-  const [convoque, setConvoque] = useState(null)
+  // Score public dès qu'il est saisi ; convoque : null = sélection pas encore faite.
+  // live : direct, compo/causerie publiées ou suivi à tenir (cf. MatchLivePage).
+  const { score = null, live = null, convoque = null } = details || {}
+  const [presencesChargees, setPresencesChargees] = useState(null) // joueur, à la demande
+  const presenceCount = isStaff ? details?.presences ?? null : presencesChargees
   // Pour un joueur, la liste nominative n'est chargée/affichée qu'à la demande (bouton
   // "Voir les présences"), pas automatiquement à l'ouverture de l'agenda — pour le
   // staff en revanche le résumé reste visible d'emblée, comme avant.
   const [showPresences, setShowPresences] = useState(false)
   const [showConvoques, setShowConvoques] = useState(false)
   const [listeConvoques, setListeConvoques] = useState(null)
-  const [score, setScore] = useState(null)
-  // Direct, compo/causerie publiées ou suivi à tenir (cf. MatchLivePage) : bouton vers la page match.
-  const [live, setLive] = useState(null)
   const enDirect = !!live?.statut && live.statut !== 'termine'
   const date = parseISO(ev.date_heure)
   const dateStr = format(date, "EEE d MMM · HH'h'mm", { locale: fr })
-
-  useEffect(() => {
-    if (isStaff) loadPresenceCount()
-    if (isJoueur && profile?.id) checkConvocation()
-    // Le score est public une fois saisi — visible par tous, pas seulement le staff,
-    // pour que la liste de l'agenda serve aussi de suivi rapide des résultats.
-    if (ev.type === 'match') { loadScore(); loadLive() }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fonctions de chargement relues à chaque rendu
-  }, [ev.id, ev.type, isStaff, isJoueur, profile?.id])
-
-  async function loadLive() {
-    const etats = await etatsMatchs(isJoueur ? profile?.id : null, ev.id)
-    setLive(etats.get(ev.id) || null)
-  }
-
-  async function loadScore() {
-    const { data } = await supabase.from('stats_collectives').select('buts_marques, buts_encaisses, tab_marques, tab_encaisses').eq('evenement_id', ev.id).maybeSingle()
-    if (data && data.buts_marques !== null && data.buts_encaisses !== null) setScore(data)
-  }
 
   function toggleShowPresences() {
     if (!showPresences && presenceCount === null) loadPresenceCount()
@@ -436,22 +431,7 @@ function EventCard({ ev, isCoach, isAdjoint, isJoueur, navigate, past = false, p
   async function loadPresenceCount() {
     const { data: brut } = await supabase.from('presences').select('statut, joueur_id').eq('evenement_id', ev.id)
     const data = brut ? await avecJoueurs(brut) : brut
-    if (data) setPresenceCount({
-      present: data.filter(p => p.statut === 'present').length,
-      absent: data.filter(p => p.statut === 'absent').length,
-      blesse: data.filter(p => p.statut === 'blesse').length,
-      exterieur: data.filter(p => p.statut === 'exterieur').length,
-      total: data.length,
-      detail: data
-    })
-  }
-
-  async function checkConvocation() {
-    if (ev.type !== 'match') { setConvoque(null); return }
-    const { data } = await supabase.from('convocations').select('convoque')
-      .eq('evenement_id', ev.id).eq('joueur_id', profile.id).maybeSingle()
-    // null = le coach n'a pas encore fait sa sélection (à distinguer de "non retenu")
-    setConvoque(data ? data.convoque : null)
+    if (data) setPresencesChargees({ ...compterPresences(data), detail: data })
   }
 
   // Un joueur non retenu voyait juste son propre badge "Non convoqué", sans pouvoir
@@ -672,29 +652,19 @@ function EventCard({ ev, isCoach, isAdjoint, isJoueur, navigate, past = false, p
       )}
 
       {/* Actions JOUEUR */}
-      {isJoueur && <JoueurEventActions ev={ev} navigate={navigate} profile={profile} convoque={convoque} />}
+      {isJoueur && <JoueurEventActions ev={ev} navigate={navigate} profile={profile} convoque={convoque}
+        details={details} majDetails={majDetails} />}
     </Card>
   )
 }
 
-function JoueurEventActions({ ev, navigate, profile, convoque }) {
-  const [statut, setStatut] = useState(null)
-  const [motif, setMotif] = useState('')
-  const [loading, setLoading] = useState(true)
+function JoueurEventActions({ ev, navigate, profile, convoque, details, majDetails }) {
+  const loading = !details?.maPresence
+  const statut = details?.maPresence?.statut || null
+  const motif = details?.maPresence?.motif || ''
+  const majPresence = champs => majDetails(ev.id, { maPresence: { statut, motif, ...champs } })
   const [saving, setSaving] = useState(false)
   const [wasQueued, setWasQueued] = useState(false)
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- vérifié : recharge uniquement quand ces valeurs changent
-  useEffect(() => { if (profile?.id) loadStatut() }, [ev.id, profile?.id])
-
-  async function loadStatut() {
-    setLoading(true)
-    const { data } = await supabase.from('presences').select('statut, motif')
-      .eq('evenement_id', ev.id).eq('joueur_id', profile?.id).maybeSingle()
-    setStatut(data?.statut || null)
-    setMotif(data?.motif || '')
-    setLoading(false)
-  }
 
   async function handleStatut(newStatut) {
     if (!profile?.id) return
@@ -709,8 +679,7 @@ function JoueurEventActions({ ev, navigate, profile, convoque }) {
       alert('Erreur lors de la mise à jour de ta présence : ' + err.message)
       return
     }
-    setStatut(newStatut)
-    setMotif(newMotif)
+    majPresence({ statut: newStatut, motif: newMotif })
     setWasQueued(result.queued)
     // Hors-ligne : pas la peine d'appeler l'API, elle échouerait de toute façon — le
     // coach sera notifié dès que la présence sera synchronisée normalement.
@@ -808,7 +777,7 @@ function JoueurEventActions({ ev, navigate, profile, convoque }) {
 
       {/* Motif optionnel de l'absence, à destination du coach */}
       {statut === 'absent' && (
-        <input value={motif} onChange={e => setMotif(e.target.value)}
+        <input value={motif} onChange={e => majPresence({ motif: e.target.value })}
           onBlur={saveMotifOnly}
           placeholder="Motif (optionnel)..."
           style={{ width: '100%', marginTop: 6, padding: '6px 10px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 11, outline: 'none', boxSizing: 'border-box', background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
@@ -831,7 +800,8 @@ function JoueurEventActions({ ev, navigate, profile, convoque }) {
 
       {/* Statut de forme avant la séance/le match (uniquement si éligible RPE/Footbar) */}
       {peutRemplir && (
-        <FormeWidget evenementId={ev.id} joueurId={profile?.id} />
+        <FormeWidget evenementId={ev.id} joueurId={profile?.id} forme={details?.forme || null}
+          setForme={forme => majDetails(ev.id, { forme })} />
       )}
 
       {/* Pas encore répondu */}
@@ -844,15 +814,8 @@ function JoueurEventActions({ ev, navigate, profile, convoque }) {
   )
 }
 
-function FormeWidget({ evenementId, joueurId }) {
-  const [forme, setForme] = useState(null)
+function FormeWidget({ evenementId, joueurId, forme, setForme }) {
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    supabase.from('forme_joueur').select('forme')
-      .eq('evenement_id', evenementId).eq('joueur_id', joueurId).maybeSingle()
-      .then(({ data }) => { if (data) setForme(data.forme) })
-  }, [evenementId, joueurId])
 
   async function saveForme(val) {
     setSaving(true)
