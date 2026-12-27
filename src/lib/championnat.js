@@ -32,6 +32,13 @@ export function cle(nom) {
   return nom.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 }
 
+// Nom déjà utilisé pour ce club, ou null. Le district écrit « BOQUEHO ET 1 » pour une
+// équipe première, l'appli « Boqueho Et » ; « Boqueho Et 2 » reste une autre équipe.
+export function nomConnu(nom, parCle) {
+  const c = cle(nom)
+  return parCle[c] || parCle[c.replace(/ 1$/, '')] || parCle[`${c} 1`] || null
+}
+
 // Lit un texte collé (une rencontre par ligne) :
 //   "Equipe A 2 - 1 Equipe B"  → match joué
 //   "Equipe A - Equipe B"      → match à venir

@@ -6,7 +6,7 @@ import { bornesSaison, labelSaison } from '../lib/saison'
 import { Card, PageHeader, Button, Input, Spinner } from '../components/UI'
 import FiltreGroupe from '../components/FiltreGroupe'
 import { Trophy, Plus, X, Trash2, Pencil, ClipboardPaste } from 'lucide-react'
-import { joue, calculer, cle, analyserTexte } from '../lib/championnat'
+import { joue, calculer, cle, nomConnu, analyserTexte } from '../lib/championnat'
 
 const FORME_COLORS = { V: '#16A34A', N: '#F59E0B', D: '#DC2626' }
 const VIDE = { journee: '', date_match: '', equipe_dom: '', equipe_ext: '', score_dom: '', score_ext: '' }
@@ -107,10 +107,11 @@ function ChampionnatEquipe({ equipe, filtre }) {
     const { rows, ignorees } = analyserTexte(imp.texte)
     const j = parseInt(imp.journee, 10)
     const detail = rows.map(r => {
-      const dom = nomsConnus[cle(r.dom)] || r.dom
-      const ext = nomsConnus[cle(r.ext)] || r.ext
+      const domConnu = nomConnu(r.dom, nomsConnus), extConnu = nomConnu(r.ext, nomsConnus)
+      const dom = domConnu || r.dom
+      const ext = extConnu || r.ext
       const existant = matchs.find(m => m.journee === j && m.equipe_dom === dom && m.equipe_ext === ext)
-      return { ...r, dom, ext, existant, inconnues: [!nomsConnus[cle(r.dom)] && r.dom, !nomsConnus[cle(r.ext)] && r.ext].filter(Boolean) }
+      return { ...r, dom, ext, existant, inconnues: [!domConnu && r.dom, !extConnu && r.ext].filter(Boolean) }
     })
     return { detail, ignorees }
   }, [imp, nomsConnus, matchs])

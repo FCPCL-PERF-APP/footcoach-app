@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { calculer, cle, analyserTexte, joue } from './championnat'
+import { calculer, cle, nomConnu, analyserTexte, joue } from './championnat'
 
 const m = (journee, dom, ext, sd, se, date) => ({ journee, equipe_dom: dom, equipe_ext: ext, score_dom: sd, score_ext: se, date_match: date })
 
@@ -64,6 +64,17 @@ describe('cle — rapprochement des noms d\'équipes', () => {
   it('ignore accents, casse et ponctuation', () => {
     expect(cle('Pont. Ent Trieux Fc')).toBe(cle('PONT ENT TRIEUX FC'))
     expect(cle('Plouagat-Châtelaudren')).toBe(cle('plouagat chatelaudren'))
+  })
+})
+
+describe('nomConnu — noms écrits par le district', () => {
+  const parCle = Object.fromEntries(['Boqueho Et', 'Plouagat Chat Lan Fc 2', 'Lannion Fc 3'].map(n => [cle(n), n]))
+  it('retrouve une équipe première écrite avec « 1 »', () => {
+    const [r] = analyserTexte('BOQUEHO ET 1 2 - 1 PLOUAGAT CHAT LAN FC 2').rows
+    expect([nomConnu(r.dom, parCle), r.sd, r.se, nomConnu(r.ext, parCle)]).toEqual(['Boqueho Et', 2, 1, 'Plouagat Chat Lan Fc 2'])
+  })
+  it('ne confond pas les équipes réserves', () => {
+    expect(['Boqueho Et 2', 'Plouagat Chat Lan Fc', 'Lannion Fc 1'].map(n => nomConnu(n, parCle))).toEqual([null, null, null])
   })
 })
 
