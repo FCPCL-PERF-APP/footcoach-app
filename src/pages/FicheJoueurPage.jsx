@@ -87,6 +87,7 @@ export default function FicheJoueurPage() {
   const [tests, setTests] = useState([])
   const [poidsHistory, setPoidsHistory] = useState([])
   const [commentaires, setCommentaires] = useState([])
+  const [noteVisible, setNoteVisible] = useState(false)
   const [blessures, setBlessures] = useState([])
   const [objectifs, setObjectifs] = useState([])
   const [presences, setPresences] = useState([])
@@ -299,6 +300,13 @@ export default function FicheJoueurPage() {
     loadAll()
   }
 
+  async function changerVisibilite(c) {
+    const visible_joueur = !c.visible_joueur
+    const { error } = await supabase.from('commentaires_joueurs').update({ visible_joueur }).eq('id', c.id)
+    if (error) { alert('Erreur : ' + error.message); return }
+    setCommentaires(p => p.map(x => (x.id === c.id ? { ...x, visible_joueur } : x)))
+  }
+
   async function addComment() {
     if (!newComment.trim()) return
     const { data: { user } } = await supabase.auth.getUser()
@@ -307,13 +315,15 @@ export default function FicheJoueurPage() {
       joueur_id: id,
       auteur_nom: staff ? `${staff.nom} ${staff.prenom}` : 'Staff',
       auteur_role: staff?.role || 'staff',
-      contenu: newComment
+      contenu: newComment,
+      visible_joueur: noteVisible
     })
     if (error) {
       alert('Erreur lors de l\'ajout du commentaire : ' + error.message)
       return
     }
     setNewComment('')
+    setNoteVisible(false) // la suivante repart « entre coachs »
     loadAll()
   }
 
@@ -993,7 +1003,11 @@ export default function FicheJoueurPage() {
               <textarea value={newComment} onChange={e => setNewComment(e.target.value)}
                 placeholder="Observation technique, tactique, comportementale..." rows={3}
                 style={{ width: '100%', padding: '8px 10px', border: '0.5px solid var(--border)', borderRadius: 10, fontSize: 13, outline: 'none', boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit', marginBottom: 8 }} />
-              <Button variant="primary" style={{ width: '100%' }} onClick={addComment}>Publier</Button>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 10, cursor: 'pointer' }}>
+                <input type="checkbox" checked={noteVisible} onChange={e => setNoteVisible(e.target.checked)} style={{ width: 18, height: 18 }} />
+                Visible par le joueur
+              </label>
+              <Button variant="primary" style={{ width: '100%' }} onClick={addComment}>{noteVisible ? 'Publier pour le joueur' : 'Enregistrer entre coachs'}</Button>
             </Card>
           )}
           {commentaires.length === 0
@@ -1008,6 +1022,10 @@ export default function FicheJoueurPage() {
                     </div>
                   </div>
                   <p style={{ fontSize: 13, lineHeight: 1.5 }}>{c.contenu}</p>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: c.visible_joueur ? 'var(--success)' : 'var(--text-muted)' }}>{c.visible_joueur ? 'Visible par le joueur' : 'Entre coachs'}</span>
+                    {canComment && <button onClick={() => changerVisibilite(c)} style={{ border: 'none', background: 'none', padding: '4px 0', fontSize: 11, color: 'var(--primary)', cursor: 'pointer' }}>{c.visible_joueur ? 'Garder entre coachs' : 'Montrer au joueur'}</button>}
+                  </div>
                 </Card>
               ))
           }

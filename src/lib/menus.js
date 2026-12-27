@@ -52,6 +52,7 @@ export const NAV_JOUEUR_MAIN = [
   { path: '/mon-dashboard', icon: Home,          label: 'Accueil' },
   { path: '/calendrier',    icon: Calendar,      label: 'Agenda' },
   { path: '/mon-bilan',     icon: Trophy,        label: 'Ma saison' },
+  { path: '/ma-fiche',      icon: User,          label: 'Ma fiche' },
   { path: '/messages',      icon: MessageCircle, label: 'Messages' },
   { path: '/plus',          icon: Menu,          label: 'Plus' },
 ]
@@ -59,7 +60,6 @@ export const NAV_JOUEUR_MORE = [
   { section: null, items: [
     { path: '/ressources',  icon: Folder,         label: 'Ressources', cat: 'teal' },
     { path: '/mon-suivi',   icon: Heart,          label: 'Mon suivi (RPE)', cat: 'rose' },
-    { path: '/ma-fiche',    icon: User,           label: 'Ma fiche', cat: 'violet' },
     { path: '/championnat', icon: Trophy,         label: 'Championnat', cat: 'blue' },
     { path: '/staff',       icon: ClipboardList,  label: 'Staff', cat: 'slate' },
     { path: '/sondages',    icon: ListChecks,     label: 'Sondages', cat: 'amber' },

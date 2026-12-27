@@ -5,6 +5,8 @@ import { validateFile } from '../lib/upload'
 import { useAuth } from '../hooks/useAuth'
 import { Card, PageHeader, Button, Spinner } from '../components/UI'
 import PushToggle from '../components/PushToggle'
+import MesNotes from '../components/MesNotes'
+import { ficheACompleter } from '../lib/ficheJoueur'
 import PhotoCropModal from '../components/PhotoCropModal'
 import { THEME, CAT_COLORS } from '../theme'
 import {
@@ -58,6 +60,7 @@ export default function MaFichePage() {
   const [form, setForm] = useState({})
   const [poidsHistory, setPoidsHistory] = useState([])
   const [blessuresData, setBlessuresData] = useState([])
+  const [objectifs, setObjectifs] = useState(null)
   const [newPoids, setNewPoids] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -73,15 +76,17 @@ export default function MaFichePage() {
   useEffect(() => { if (profile?.id) loadData() }, [profile])
 
   async function loadData() {
-    const [{ data: j }, { data: poids }, { data: blessures }] = await Promise.all([
+    const [{ data: j }, { data: poids }, { data: blessures }, { data: obj }] = await Promise.all([
       supabase.from('joueurs').select('*').eq('id', profile.id).single(),
       supabase.from('suivi_poids').select('*').eq('joueur_id', profile.id).order('date_mesure', { ascending: true }).limit(12),
       supabase.from('blessures').select('*').eq('joueur_id', profile.id).order('date_debut', { ascending: false }),
+      supabase.from('objectifs_joueur').select('*').eq('joueur_id', profile.id).maybeSingle(),
     ])
     setJoueur(j)
     setForm(j || {})
     setPoidsHistory(poids || [])
     setBlessuresData(blessures || [])
+    setObjectifs(obj || null)
     setLoading(false)
   }
 
@@ -115,7 +120,7 @@ export default function MaFichePage() {
       adresse: form.adresse,
       contact_urgence_nom: form.contact_urgence_nom,
       contact_urgence_tel: form.contact_urgence_tel,
-      pied: form.pied,
+      pied: form.pied || null,
       // Morphologie
       taille: form.taille ? parseInt(form.taille) : null,
       poids: form.poids ? parseFloat(form.poids) : null,
@@ -186,9 +191,15 @@ export default function MaFichePage() {
   const fcRepos = (parseInt(form.fc_repos) || 0) * 4
   const fcReserve = fcMax && fcRepos ? fcMax - fcRepos : null
 
+  // Les objectifs ont leur propre page ; les autres sections sont des onglets de la fiche.
+  const ouvrir = cle => (cle === 'objectifs' ? navigate('/mes-objectifs') : setActiveTab(cle))
+  const aCompleter = ficheACompleter(joueur, objectifs, poidsHistory.length > 0)
+
   const tabs = [
     { key: 'infos',    icon: User, label: 'Mes infos', cat: 'blue' },
     { key: 'physio',   icon: Heart, label: 'Physio & FC', cat: 'rose' },
+    { key: 'objectifs', icon: Target, label: 'Objectifs', cat: 'amber' },
+    { key: 'notes',    icon: MessageSquare, label: 'Mes notes', cat: 'purple' },
     { key: 'poids',    icon: Scale, label: 'Mon poids', cat: 'teal' },
     { key: 'blessures',icon: Bandage, label: 'Blessures', cat: 'pink' },
     { key: 'compte',   icon: Lock, label: 'Compte', cat: 'slate' },
@@ -222,18 +233,34 @@ export default function MaFichePage() {
         </div>
       </div>
 
-      {/* Stats, RPE, présences et objectifs : regroupés dans « Ma saison » */}
+      {/* Ce qu'il reste à remplir (hors VMA) : un appui ouvre la bonne section */}
+      {aCompleter.total > 0 && (
+        <Card style={{ marginBottom: 14, background: 'var(--warning-bg)' }}>
+          <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--warning)', marginBottom: 4 }}>Ta fiche n'est pas complète</p>
+          {aCompleter.sections.map(x => (
+            <button key={x.cle} onClick={() => ouvrir(x.cle)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)' }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>{x.label} · {x.nb} à remplir</span>
+                <span style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)' }}>{x.detail}</span>
+              </span>
+              <span aria-hidden style={{ color: 'var(--warning)', fontWeight: 700 }}>→</span>
+            </button>
+          ))}
+        </Card>
+      )}
+
+      {/* Stats, RPE et présences : regroupés dans « Ma saison » */}
       <button onClick={() => navigate('/mon-bilan')} style={{
         width: '100%', marginBottom: 14, padding: '10px 12px', background: 'var(--bg-card)', border: '0.5px solid var(--border)',
         borderRadius: 10, fontSize: 12, color: 'var(--text-secondary)', cursor: 'pointer', textAlign: 'left'
-      }}>Mes stats, RPE, présences et objectifs sont dans <strong style={{ color: 'var(--primary)' }}>Ma saison</strong> →</button>
+      }}>Mes stats, RPE et présences sont dans <strong style={{ color: 'var(--primary)' }}>Ma saison</strong> →</button>
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 12, overflowX: 'auto' }}>
         {tabs.map(t => {
           const c = CAT_COLORS[t.cat]
           return (
-            <button key={t.key} onClick={() => setActiveTab(t.key)} style={{
+            <button key={t.key} onClick={() => ouvrir(t.key)} style={{
               padding: '5px 10px', borderRadius: 8, fontSize: 11, cursor: 'pointer',
               border: activeTab === t.key ? `0.5px solid ${c.color}` : '0.5px solid var(--border)', whiteSpace: 'nowrap',
               background: activeTab === t.key ? c.bg : 'transparent',
@@ -251,6 +278,8 @@ export default function MaFichePage() {
         </div>
       )}
 
+      {activeTab === 'notes' && <MesNotes joueurId={profile.id} />}
+
       {/* MES INFOS */}
       {activeTab === 'infos' && (
         <>
@@ -265,6 +294,7 @@ export default function MaFichePage() {
                 <label style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', marginBottom: 3 }}>Pied fort</label>
                 <select value={f('pied')} onChange={e => setForm(p => ({...p, pied: e.target.value}))}
                   style={{ width: '100%', padding: '8px 10px', border: '0.5px solid var(--border)', borderRadius: 10, fontSize: 13, outline: 'none', boxSizing: 'border-box' }}>
+                  <option value="">Choisir…</option>
                   {['Droit','Gauche','Les deux'].map(o => <option key={o} value={o}>{o}</option>)}
                 </select>
               </div>

@@ -6,10 +6,11 @@ import { Card, Spinner, ListRow } from '../components/UI'
 import { THEME, CAT_COLORS } from '../theme'
 import { subDays } from 'date-fns'
 import {
-  HelpCircle, FileText, AlertTriangle, Heart, Radio, CheckCircle2, Bandage, ArrowRight, Trophy
+  HelpCircle, FileText, AlertTriangle, Heart, Radio, CheckCircle2, Bandage, ArrowRight, Trophy, User
 } from 'lucide-react'
 import MaSemaineCard from '../components/MaSemaineCard'
 import MatchDuMoment from '../components/MatchDuMoment'
+import { ficheACompleter } from '../lib/ficheJoueur'
 
 export default function DashboardJoueurPage() {
   const { profile } = useAuth()
@@ -19,6 +20,7 @@ export default function DashboardJoueurPage() {
   const [blessures, setBlessures] = useState([])
   const [eventsAFaire, setEventsAFaire] = useState([])
   const [nbRpeAFaire, setNbRpeAFaire] = useState(0)
+  const [fiche, setFiche] = useState({ total: 0, sections: [] })
   const [nbFootAFaire, setNbFootAFaire] = useState(0)
   const [nbPresenceAConfirmer, setNbPresenceAConfirmer] = useState(0)
 
@@ -42,6 +44,8 @@ export default function DashboardJoueurPage() {
       { data: presReponses },
       { data: convocsJoueur },
       { data: convocsAll },
+      { data: objectifs, error: errObjectifs },
+      { data: pesees },
     ] = await Promise.all([
       supabase.from('joueurs').select('*').eq('id', joueurId).single(),
       supabase.from('presences').select('evenement_id, statut')
@@ -60,9 +64,13 @@ export default function DashboardJoueurPage() {
       supabase.from('presences').select('evenement_id').eq('joueur_id', joueurId),
       supabase.from('convocations').select('evenement_id').eq('joueur_id', joueurId).eq('convoque', true),
       supabase.from('convocations').select('evenement_id, convoque').eq('joueur_id', joueurId),
+      supabase.from('objectifs_joueur').select('*').eq('joueur_id', joueurId).maybeSingle(),
+      supabase.from('suivi_poids').select('id').eq('joueur_id', joueurId).limit(1),
     ])
 
     setJoueur(j)
+    // Lecture en échec : pas de rappel, plutôt qu'un rappel à tort.
+    if (!errObjectifs) setFiche(ficheACompleter(j, objectifs, (pesees || []).length > 0))
     setBlessures(bless || [])
 
     const rpeIds = new Set((rpesFaits || []).map(r => r.evenement_id))
@@ -138,7 +146,7 @@ export default function DashboardJoueurPage() {
       </div>
 
       {/* ALERTES */}
-      {(nbPresenceAConfirmer > 0 || eventsAFaire.length > 0 || blessureActive) && (
+      {(nbPresenceAConfirmer > 0 || eventsAFaire.length > 0 || fiche.total > 0 || blessureActive) && (
         <Card style={{ marginBottom: 14, background: 'var(--warning-bg)', border: '0.5px solid #F5C4B3' }}>
           <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--warning)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}>
             <AlertTriangle size={13} /> À faire
@@ -146,12 +154,18 @@ export default function DashboardJoueurPage() {
           {nbPresenceAConfirmer > 0 && (
             <ListRow icon={HelpCircle} label={`${nbPresenceAConfirmer} présence(s) à confirmer`}
               iconColor={CAT_COLORS.amber.color} iconBg={CAT_COLORS.amber.bg}
-              onClick={() => navigate('/calendrier')} last={!(eventsAFaire.length > 0 || blessureActive)} />
+              onClick={() => navigate('/calendrier')} last={!(eventsAFaire.length > 0 || fiche.total > 0 || blessureActive)} />
           )}
           {eventsAFaire.length > 0 && (
             <ListRow icon={FileText} label={`${eventsAFaire.length} RPE à remplir`}
               iconColor={CAT_COLORS.rose.color} iconBg={CAT_COLORS.rose.bg}
-              onClick={() => navigate('/mon-suivi')} last={!blessureActive} />
+              onClick={() => navigate('/mon-suivi')} last={!(fiche.total > 0 || blessureActive)} />
+          )}
+          {fiche.total > 0 && (
+            <ListRow icon={User} label="Complète ta fiche joueur"
+              sublabel={`${fiche.total} ${fiche.total > 1 ? 'infos manquantes' : 'info manquante'} · ${fiche.sections.map(x => x.label.toLowerCase()).join(', ')}`}
+              iconColor={CAT_COLORS.violet.color} iconBg={CAT_COLORS.violet.bg}
+              onClick={() => navigate('/ma-fiche')} last={!blessureActive} />
           )}
           {blessureActive && (
             <ListRow icon={Bandage} label={`Blessure en cours — ${blessureActive.zone}`}
