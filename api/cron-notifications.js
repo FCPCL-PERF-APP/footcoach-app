@@ -1,5 +1,6 @@
 import webpush from 'web-push'
 import { adminClient, idsAttendusRpe, sendPushToSubscriptions, captureError } from './_lib.js'
+import { destinataires, suffixeEquipe } from '../src/lib/groupes.js'
 
 const supabase = adminClient()
 
@@ -37,27 +38,27 @@ export default async function handler(req, res) {
   let sent = 0
 
   try {
-    // 1. Rappels événements J-1 et J-2 — uniquement au staff et aux joueurs concernés
+    // 1. Rappels événements J-1 et J-2 — uniquement au staff de l'équipe et aux joueurs concernés
     // (convoqués pour un match, tous pour une séance), pas à tous les abonnés du club.
     const { data: events } = await supabase.from('evenements').select('*')
       .gte('date_heure', `${dans1j}T00:00:00`)
       .lte('date_heure', `${dans2j}T23:59:59`)
 
     const { data: tousJoueurs } = await supabase.from('joueurs').select('id, auth_id, prenom').eq('archive', false).not('auth_id', 'is', null)
-    const { data: staffRows } = await supabase.from('staff').select('auth_id').not('auth_id', 'is', null)
-    const staffIds = (staffRows || []).map(s => s.auth_id)
+    const { data: staffRows } = await supabase.from('staff').select('auth_id, equipe').not('auth_id', 'is', null)
 
     if (events?.length) {
       for (const ev of events) {
         const dateStr = new Date(ev.date_heure).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
         const isJ1 = ev.date_heure.startsWith(dans1j)
-        const title = `${isJ1 ? '⏰ Demain' : '📅 Dans 2 jours'} — ${ev.titre}`
+        const title = `${isJ1 ? '⏰ Demain' : '📅 Dans 2 jours'} — ${ev.titre}${suffixeEquipe(ev)}`
         const body = `${ev.type === 'match' ? '⚽ Match' : '🏃 Séance'} · ${dateStr}${ev.lieu ? ` · ${ev.lieu}` : ''}`
 
         const candidats = await getCandidats(ev, tousJoueurs || [])
-        const destinataires = [...staffIds, ...candidats.map(j => j.auth_id)]
+        const staffConcerne = destinataires(ev, { staff: staffRows || [] }).staff
+        const comptes = [...staffConcerne, ...candidats].map(p => p.auth_id)
 
-        const r = await sendPushToSubscriptions(webpush, supabase, destinataires, {
+        const r = await sendPushToSubscriptions(webpush, supabase, comptes, {
           title, body, url: '/calendrier', icon: '/icons/logo.jpg', tag: 'event-rappel'
         })
         sent += r.sent

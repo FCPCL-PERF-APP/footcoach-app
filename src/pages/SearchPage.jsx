@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { suffixeEquipe } from '../lib/groupes'
 import { useAuth } from '../hooks/useAuth'
 import { Card, Spinner } from '../components/UI'
 import { THEME } from '../theme'
@@ -28,7 +29,7 @@ export default function SearchPage() {
       supabase.from('joueurs_equipe').select('id, nom, prenom, poste, numero').eq('archive', false)
         .or(`nom.ilike.%${q}%,prenom.ilike.%${q}%`)
         .limit(5),
-      supabase.from('evenements').select('id, titre, type, date_heure')
+      supabase.from('evenements').select('id, titre, type, equipe, date_heure')
         .ilike('titre', `%${q}%`).order('date_heure', { ascending: false }).limit(5),
       isCoach ? supabase.from('messages').select('id, contenu, expediteur_nom, created_at')
         .ilike('contenu', `%${q}%`).eq('groupe', true).order('created_at', { ascending: false }).limit(5)
@@ -110,7 +111,7 @@ export default function SearchPage() {
                     <div key={e.id} onClick={() => navigate('/calendrier')}
                       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '0.5px solid var(--bg-secondary)', cursor: 'pointer' }}>
                       <div>
-                        <p style={{ fontSize: 13, fontWeight: 600 }}>{e.titre}</p>
+                        <p style={{ fontSize: 13, fontWeight: 600 }}>{e.titre}{suffixeEquipe(e)}</p>
                         <p style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                           {e.type === 'match' ? <Swords size={10} /> : <Footprints size={10} />} {e.type === 'match' ? 'Match' : 'Séance'} · {e.date_heure ? format(parseISO(e.date_heure), 'd MMM yyyy', { locale: fr }) : ''}
                         </p>

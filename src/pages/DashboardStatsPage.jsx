@@ -1,6 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { matchDeLEquipe, suffixeEquipe } from '../lib/groupes'
 import { resumeTab } from '../lib/tirsAuBut'
 import { Card, PageHeader, Spinner } from '../components/UI'
 import { THEME } from '../theme'
@@ -14,15 +17,23 @@ export default function DashboardStatsPage() {
   const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState(null)
   const [matchs, setMatchs] = useState([])
+  const [equipe, setEquipe] = useEquipeVue()
+  const demande = useRef(0)
 
-  useEffect(() => { loadStats() }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recharge quand l'équipe change
+  useEffect(() => { loadStats() }, [equipe])
 
   async function loadStats() {
+    const n = ++demande.current
     setLoading(true)
-    const { data } = await supabase
+    const { data: tous } = await supabase
       .from('stats_collectives')
-      .select('*, evenements(titre, date_heure, match_type)')
+      .select('*, evenements(titre, date_heure, match_type, equipe, type)')
       .order('created_at', { ascending: false })
+
+    if (n !== demande.current) return
+    const data = (tous || []).filter(m => matchDeLEquipe(m.evenements, equipe))
+    setStats(null)
 
     // Filtrer les matchs de préparation pour les stats globales
     const dataOfficiels = (data || []).filter(m => m.evenements?.match_type !== 'preparation')
@@ -76,6 +87,8 @@ export default function DashboardStatsPage() {
   return (
     <div style={{ padding: 12 }}>
       <PageHeader title={<span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><BarChart3 size={18} /> Bilan des matchs</span>} />
+
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} />
 
       {loading ? <Spinner /> : !stats ? (
         <Card><p style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: 20 }}>Aucune stat de match enregistrée.</p></Card>
@@ -195,7 +208,7 @@ export default function DashboardStatsPage() {
                     <p style={{ fontSize: 12, fontWeight: 600 }}>
                   {m.evenements?.match_type === 'preparation' && <span style={{ fontSize: 9, background: 'var(--primary-bg)', color: 'var(--primary)', borderRadius: 4, padding: '1px 4px', marginRight: 4 }}>Prépa</span>}
                   {m.evenements?.match_type === 'coupe' && <span style={{ fontSize: 9, background: 'var(--warning-bg)', color: 'var(--warning)', borderRadius: 4, padding: '1px 4px', marginRight: 4 }}>Coupe</span>}
-                  {m.evenements?.titre}
+                  {m.evenements?.titre}{suffixeEquipe(m.evenements)}
                 </p>
                     <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{m.evenements?.date_heure ? format(parseISO(m.evenements.date_heure), 'd MMM yyyy', { locale: fr }) : ''}</p>
                   </div>

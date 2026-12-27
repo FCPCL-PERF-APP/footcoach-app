@@ -1,10 +1,11 @@
 import { GROUPES_SENIORS } from '../lib/groupes'
 
-// Boutons Tous / A / B / C / D. `compte` (facultatif) : { tous: 40, A: 12, ... }.
-export default function FiltreGroupe({ valeur, onChange, compte, style }) {
+// Boutons Tous / A / B / C / D. `compte` (facultatif) : { tous: 40, A: 12, ... } ;
+// `sansTous` : une équipe est toujours choisie.
+export default function FiltreGroupe({ valeur, onChange, compte, sansTous = false, style }) {
   return (
     <div role="group" aria-label="Filtrer par groupe" style={{ display: 'flex', gap: 6, marginBottom: 12, ...style }}>
-      {['tous', ...GROUPES_SENIORS].map(g => {
+      {[...(sansTous ? [] : ['tous']), ...GROUPES_SENIORS].map(g => {
         const actif = valeur === g
         return (
           <button key={g} onClick={() => onChange(g)} aria-pressed={actif} style={{

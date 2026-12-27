@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { queryEquipe, avecJoueurs } from '../lib/joueursEquipe'
 import { useAuth } from '../hooks/useAuth'
+import { equipeParDefaut, suffixeEquipe } from '../lib/groupes'
 import { Card, Spinner } from '../components/UI'
 import { THEME } from '../theme'
 import { format, parseISO } from 'date-fns'
@@ -211,7 +212,7 @@ function CoachOnzeView({ joueurs, tousLesOnze }) {
 const COULEURS = ['#FFDD57','#FF6B6B','#4ECDC4','#45B7D1','#96CEB4','#DDA0DD','#F0B27A','#BB8FCE','#85C1E9','#F8C471','#82E0AA']
 
 export default function FunPage() {
-  const { profile, isCoach, isAdjoint } = useAuth()
+  const { profile, isCoach, isAdjoint, isJoueur } = useAuth()
   const [activeTab, setActiveTab] = useState('onze')
   const [joueurs, setJoueurs] = useState([])
   const [loading, setLoading] = useState(true)
@@ -237,9 +238,11 @@ export default function FunPage() {
   async function loadAll() {
     if (!profile?.id) return
     setLoading(true)
+    const equipe = equipeParDefaut(profile, isJoueur)
     const [{ data: jrs }, { data: evs }, { data: mesOnzeData }, { data: tousOnze }, { data: mesPronos }, { data: tousStats }] = await Promise.all([
       queryEquipe('id, nom, prenom, poste, photo_url'),
-      supabase.from('evenements').select('*').eq('type', 'match').gte('date_heure', new Date().toISOString()).order('date_heure').limit(5),
+      // Pronostics : les prochains matchs de l'équipe du joueur (ou suivie par le staff).
+      (equipe === 'tous' ? supabase.from('evenements').select('*') : supabase.from('evenements').select('*').eq('equipe', equipe)).eq('type', 'match').gte('date_heure', new Date().toISOString()).order('date_heure').limit(5),
       supabase.from('onze_ideal').select('*').eq('joueur_id', profile.id).maybeSingle(),
       supabase.from('onze_ideal').select('selections, formation, joueur_id'),
       supabase.from('pronostics').select('*').eq('joueur_id', profile.id),
@@ -517,7 +520,7 @@ export default function FunPage() {
                 <p style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
                   {format(parseISO(match.date_heure), 'EEEE d MMMM', { locale: fr })}
                 </p>
-                <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, textAlign: 'center' }}>{titre}</p>
+                <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 14, textAlign: 'center' }}>{titre}{suffixeEquipe(match)}</p>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
                   <div style={{ flex: 1, textAlign: 'center' }}>
                     <p style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 6 }}>{domicile}</p>

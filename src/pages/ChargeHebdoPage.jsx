@@ -1,4 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { joueurDansEquipe, dansEquipe } from '../lib/groupes'
 import { supabase } from '../lib/supabase'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison } from '../lib/saison'
@@ -28,13 +31,17 @@ export default function ChargeHebdoPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [semaines, setSemaines] = useState([])
+  const [equipe, setEquipe] = useEquipeVue()
+  const demande = useRef(0)
   const [activeView, setActiveView] = useState('charge')
   const [joueursCharge, setJoueursCharge] = useState([])
   const [partEstimee, setPartEstimee] = useState(0)
 
-  useEffect(() => { loadData() }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recharge quand l'équipe change
+  useEffect(() => { loadData() }, [equipe])
 
   async function loadData() {
+    const n = ++demande.current
     setLoading(true)
     setLoadError(null)
     // Fenêtre glissante de 12 semaines, sans jamais remonter avant le début de la saison
@@ -44,14 +51,14 @@ export default function ChargeHebdoPage() {
     const depuisDate = depuis12sem > new Date(debutSaison) ? depuis12sem : new Date(debutSaison)
     const depuis = depuisDate.toISOString()
 
-    const [{ data: rpeData, error: e1 }, { data: eventsData, error: e2 }, { data: statsData, error: e3 }, { data: joueursData, error: e4 }] = await Promise.all([
+    const [{ data: rpeRaw, error: e1 }, { data: eventsData, error: e2 }, { data: statsData, error: e3 }, { data: joueursRaw, error: e4 }] = await Promise.all([
       toutLire(() => supabase.from('rpe').select('*, evenements(date_heure, type)')
         .gte('created_at', depuis).order('created_at', { ascending: true })),
       supabase.from('evenements').select('*')
         .gte('date_heure', depuis).order('date_heure', { ascending: true }),
       toutLire(() => supabase.from('stats_match').select('evenement_id, joueur_id, temps_jeu')
         .gte('created_at', depuis)),
-      supabase.from('joueurs').select('id, nom, prenom').eq('archive', false),
+      supabase.from('joueurs').select('id, nom, prenom, groupe').eq('archive', false),
     ])
     // Sans ce garde-fou, une erreur réseau/RLS rendait la page comme si aucune donnée
     // n'existait (état vide), impossible à distinguer d'une saison qui vient de démarrer.
@@ -60,6 +67,11 @@ export default function ChargeHebdoPage() {
       setLoading(false)
       return
     }
+
+    if (n !== demande.current) return
+    const joueursData = (joueursRaw || []).filter(j => joueurDansEquipe(j, equipe))
+    const ids = new Set(joueursData.map(j => j.id))
+    const rpeData = equipe === 'tous' ? rpeRaw : (rpeRaw || []).filter(r => ids.has(r.joueur_id))
 
     // Charge sRPE de chaque séance déclarée (intensité × durée réelle ou temps de jeu)
     const charges = chargesDepuisRpe({ rpe: rpeData || [], evenements: eventsData || [], stats: statsData || [] })
@@ -98,7 +110,7 @@ export default function ChargeHebdoPage() {
       // réellement subie jusqu'ici.
       const weekEvents = (eventsData || []).filter(e => {
         const d = parseISO(e.date_heure)
-        return d >= weekStart && d <= weekEnd && d <= new Date()
+        return d >= weekStart && d <= weekEnd && d <= new Date() && dansEquipe(e, equipe)
       })
 
       // Calcul RPE moyen
@@ -161,6 +173,8 @@ export default function ChargeHebdoPage() {
   return (
     <div style={{ padding: 12 }}>
       <PageHeader title={<span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><TrendingUp size={18} /> Charge hebdomadaire</span>} />
+
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} />
 
       {loadError && (
         <Card style={{ marginBottom: 12, background: 'var(--danger-bg)' }}>

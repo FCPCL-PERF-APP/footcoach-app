@@ -7,6 +7,8 @@ import { supabase, authHeaders } from '../lib/supabase'
 import { toutLire } from '../lib/toutLire'
 import { bilansRetours, assiduite } from '../lib/suiviRetours'
 import { Card, Spinner } from './UI'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import { dansEquipe, joueurDansEquipe, suffixeEquipe } from '../lib/groupes'
 
 const JOUR = 24 * 60 * 60 * 1000
 const couleurTaux = t => (t >= 80 ? 'var(--success)' : t >= 50 ? 'var(--warning)' : 'var(--danger)')
@@ -33,6 +35,7 @@ function Jauge({ label, n, d }) {
 // assiduité de chaque joueur sur 30 jours. `compact` (Agenda) : une ligne à déplier.
 export default function SuiviRetoursCard({ compact = false }) {
   const [ouvert, setOuvert] = useState(!compact)
+  const [equipe] = useEquipeVue()
   const navigate = useNavigate()
   const [donnees, setDonnees] = useState(null)
   const [voirTout, setVoirTout] = useState(false)
@@ -43,13 +46,16 @@ export default function SuiviRetoursCard({ compact = false }) {
     async function charger() {
       const maintenant = new Date()
       const depuis = new Date(maintenant.getTime() - 30 * JOUR).toISOString()
-      const [{ data: evs }, { data: prochains }, { data: joueurs }] = await Promise.all([
-        supabase.from('evenements').select('id, titre, type, date_heure').in('type', ['seance', 'match'])
+      const [{ data: tousEvs }, { data: prochains }, { data: joueurs }] = await Promise.all([
+        supabase.from('evenements').select('id, titre, type, equipe, date_heure').in('type', ['seance', 'match'])
           .gte('date_heure', depuis).lte('date_heure', maintenant.toISOString()).order('date_heure', { ascending: false }),
-        supabase.from('evenements').select('date_heure').gt('date_heure', maintenant.toISOString()).order('date_heure', { ascending: true }).limit(1),
-        supabase.from('joueurs').select('id, nom, prenom').eq('archive', false).order('nom'),
+        supabase.from('evenements').select('type, equipe, date_heure').gt('date_heure', maintenant.toISOString()).order('date_heure', { ascending: true }).limit(20),
+        supabase.from('joueurs').select('id, nom, prenom, groupe').eq('archive', false).order('nom'),
       ])
-      const ids = (evs || []).map(e => e.id)
+      const evs = (tousEvs || []).filter(e => dansEquipe(e, equipe))
+        .map(e => ({ ...e, titre: e.titre + suffixeEquipe(e) }))
+      const prochain = (prochains || []).find(e => dansEquipe(e, equipe))
+      const ids = evs.map(e => e.id)
       if (!ids.length) { if (actif) setDonnees({ bilans: [], assid: [] }); return }
       const [conv, pres, rpe, foot] = await Promise.all([
         toutLire(() => supabase.from('convocations').select('joueur_id, evenement_id').eq('convoque', true).in('evenement_id', ids)),
@@ -62,13 +68,13 @@ export default function SuiviRetoursCard({ compact = false }) {
         for (const r of rows || []) { if (!m.has(r.evenement_id)) m.set(r.evenement_id, new Set()); m.get(r.evenement_id).add(r.joueur_id) }
         return m
       }
-      const ctx = { joueurs: joueurs || [], convoques: grouper(conv.data), absents: grouper((pres.data || []).filter(p => p.statut === 'absent' || p.statut === 'blesse')), presents: grouper((pres.data || []).filter(p => p.statut === 'present' || p.statut === 'exterieur')), prochain: prochains?.[0]?.date_heure || null }
+      const ctx = { joueurs: joueurs || [], estConcerne: j => joueurDansEquipe(j, equipe), convoques: grouper(conv.data), absents: grouper((pres.data || []).filter(p => p.statut === 'absent' || p.statut === 'blesse')), presents: grouper((pres.data || []).filter(p => p.statut === 'present' || p.statut === 'exterieur')), prochain: prochain?.date_heure || null }
       const bilans = bilansRetours(evs, ctx, { rpe: grouper(rpe.data), foot: grouper(foot.data) }, maintenant)
-      if (actif) setDonnees({ bilans, assid: assiduite(bilans, joueurs || []) })
+      if (actif) setDonnees({ bilans, assid: assiduite(bilans, (joueurs || []).filter(j => joueurDansEquipe(j, equipe))) })
     }
     charger().catch(() => actif && setDonnees({ erreur: true }))
     return () => { actif = false }
-  }, [])
+  }, [equipe])
 
   async function relancer(type, b) {
     const joueurIds = (type === 'rpe' ? b.sansRpe : b.sansFoot).map(j => j.id)

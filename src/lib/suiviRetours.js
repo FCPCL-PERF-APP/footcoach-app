@@ -2,16 +2,17 @@
 //
 // Joueurs attendus sur un événement (même règle que la page RPE) :
 // - match : les convoqués ; séance : les présents (et « extérieur »), ou tout l'effectif
-//   actif tant qu'aucune présence n'a été saisie ;
+//   actif tant qu'aucune présence n'a été saisie (limité à `estConcerne` : l'équipe
+//   regardée ; les convoqués d'un match comptent quel que soit leur groupe habituel) ;
 // - moins les joueurs déclarés absents ou blessés sur cet événement.
 // Un événement reste « en cours de collecte » tant que l'événement suivant n'a pas
 // commencé ; ensuite il est « clos » et son bilan est définitif.
 
-export function attendus(ev, { joueurs = [], convoques = new Map(), absents = new Map(), presents = new Map() }) {
+export function attendus(ev, { joueurs = [], convoques = new Map(), absents = new Map(), presents = new Map(), estConcerne = () => true }) {
   const abs = absents.get(ev.id) || new Set()
   const pres = presents.get(ev.id)
   const base = ev.type === 'match' ? joueurs.filter(j => (convoques.get(ev.id) || new Set()).has(j.id))
-    : pres?.size ? joueurs.filter(j => pres.has(j.id)) : joueurs
+    : joueurs.filter(j => estConcerne(j) && (!pres?.size || pres.has(j.id)))
   return base.filter(j => !abs.has(j.id))
 }
 

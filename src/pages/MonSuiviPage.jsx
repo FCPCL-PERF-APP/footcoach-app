@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { bornesSaison } from '../lib/saison'
+import { matchDeLEquipe, groupeHabituel, suffixeEquipe } from '../lib/groupes'
 import { upsertOrQueue, flushQueue, getQueueCount } from '../lib/offlineQueue'
 import { useAuth } from '../hooks/useAuth'
 import { Card, PageHeader, Spinner } from '../components/UI'
@@ -306,7 +307,9 @@ export default function MonSuiviPage() {
     // ajout manuel volontaire, indépendamment du délai d'une semaine ci-dessus.
     setMatchsNonConvoques(
       passes.filter(e => e.type === 'match' && convocMap[e.id] !== true)
-        .sort((a, b) => new Date(b.date_heure) - new Date(a.date_heure))
+        // Ceux de son équipe d'abord, puis les autres (dépannage avec une autre équipe).
+        .sort((a, b) => matchDeLEquipe(b, groupeHabituel(profile)) - matchDeLEquipe(a, groupeHabituel(profile))
+          || new Date(b.date_heure) - new Date(a.date_heure))
     )
 
     if (!selectedHistEvent) {
@@ -422,7 +425,7 @@ export default function MonSuiviPage() {
   function formatEventLabel(ev) {
     if (!ev) return ''
     const dateStr = ev.date_heure ? format(parseISO(ev.date_heure), 'd MMM yyyy', { locale: fr }) : ''
-    return `${ev.titre} — ${dateStr}`
+    return `${ev.titre}${suffixeEquipe(ev)} — ${dateStr}`
   }
 
   const tabs = [

@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import { joueurDansEquipe, matchDeLEquipe, uneSeuleEquipe } from '../lib/groupes'
 import { toutLire } from '../lib/toutLire'
 import { THEME, CAT_COLORS } from '../theme'
 import { computeAlertes, getAlertesTraitees, fetchNonConvoqueSet } from '../lib/alertes'
@@ -13,6 +15,7 @@ export default function BottomNav() {
   const { profile, isCoach, isAdjoint, isStaff } = useAuth()
   const [showMore, setShowMore] = useState(false)
   const [nbAlertes, setNbAlertes] = useState(0)
+  const [equipe] = useEquipeVue()
   const [unreadCount, setUnreadCount] = useState(0)
 
   const mainItems = isCoach ? NAV_COACH_MAIN : isAdjoint ? NAV_STAFF_MAIN : NAV_JOUEUR_MAIN
@@ -22,8 +25,11 @@ export default function BottomNav() {
   // (comme loadUnread) pour refléter tout de suite une alerte marquée "traitée" sur le
   // Dashboard, plutôt que de rester bloqué jusqu'au prochain rechargement complet.
   useEffect(() => {
-    if (isCoach) loadAlertes()
-  }, [isCoach, pathname])
+    if (!isCoach) return
+    let actif = true
+    loadAlertes(equipe).then(n => { if (actif && n !== null) setNbAlertes(n) })
+    return () => { actif = false }
+  }, [isCoach, pathname, equipe])
 
   // Charge le nombre de messages privés non lus — recalculé à chaque navigation
   // pour refléter les messages marqués "lu" en ouvrant une conversation.
@@ -63,21 +69,23 @@ export default function BottomNav() {
   // Même calcul que DashboardPage.jsx (cf. lib/alertes.js) — avant, ce badge avait sa
   // propre logique (différente !) et sa propre clé de dismiss, ce qui le faisait
   // paraître bloqué indéfiniment même après avoir traité les alertes sur le Dashboard.
-  async function loadAlertes() {
+  async function loadAlertes(equipe) {
     try {
-      const [{ data: rpeData }, { data: joueursData }, { data: absencesData }, { data: statsDataRaw }] = await Promise.all([
-        supabase.from('rpe').select('*, joueurs(id,nom,prenom), evenements(date_heure,type)')
+      const { data: actifs } = await supabase.from('joueurs').select('id,nom,prenom,groupe').eq('archive', false).order('nom')
+      const joueursData = (actifs || []).filter(j => joueurDansEquipe(j, equipe))
+      const desJoueurs = q => (equipe === 'tous' ? q : q.in('joueur_id', joueursData.map(j => j.id)))
+      const [{ data: rpeData }, { data: absencesData }, { data: statsDataRaw }] = await Promise.all([
+        desJoueurs(supabase.from('rpe').select('*, joueurs(id,nom,prenom), evenements(date_heure,type)'))
           .order('date_heure', { foreignTable: 'evenements', ascending: false }).limit(300),
-        supabase.from('joueurs').select('id,nom,prenom').eq('archive', false).order('nom'),
-        toutLire(() => supabase.from('presences').select('joueur_id, statut').in('statut', ['absent', 'blesse'])),
-        supabase.from('stats_collectives').select('buts_marques, buts_encaisses, evenements(date_heure, match_type)')
-          .order('created_at', { ascending: false }).limit(20),
+        toutLire(() => desJoueurs(supabase.from('presences').select('joueur_id, statut').in('statut', ['absent', 'blesse']))),
+        supabase.from('stats_collectives').select('buts_marques, buts_encaisses, evenements(date_heure, match_type, equipe)')
+          .order('created_at', { ascending: false }).limit(80),
       ])
 
       const statsData = (statsDataRaw || [])
-        .filter(s => s.evenements?.match_type !== 'preparation')
+        .filter(s => s.evenements?.match_type !== 'preparation' && matchDeLEquipe(s.evenements, equipe))
         .sort((a, b) => new Date(b.evenements?.date_heure || 0) - new Date(a.evenements?.date_heure || 0))
-      const matchResults = statsData.map(s => s.buts_marques > s.buts_encaisses ? 'V' : s.buts_marques === s.buts_encaisses ? 'N' : 'D')
+      const matchResults = !uneSeuleEquipe(statsData.map(s => s.evenements)) ? [] : statsData.map(s => s.buts_marques > s.buts_encaisses ? 'V' : s.buts_marques === s.buts_encaisses ? 'N' : 'D')
 
       // Exclut du calcul collectif les RPE remplis par un joueur non convoqué (cf.
       // MonSuiviPage.jsx / lib/alertes.js) — mêmes règles que DashboardPage.jsx pour que
@@ -85,9 +93,10 @@ export default function BottomNav() {
       const nonConvoqueSet = await fetchNonConvoqueSet(supabase, rpeData || [])
       const { alertes, alertesCollectives } = computeAlertes({ rpeData, joueursData, matchResults, absencesData, nonConvoqueSet })
       const traitees = getAlertesTraitees()
-      setNbAlertes(Math.max(0, alertes.length + alertesCollectives.length - traitees.length))
+      return Math.max(0, alertes.length + alertesCollectives.length - traitees.length)
     } catch (err) {
       console.error('Erreur alertes:', err)
+      return null
     }
   }
 

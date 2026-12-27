@@ -1,14 +1,15 @@
 import { useState, useEffect } from 'react'
 import { supabase, authHeaders } from '../lib/supabase'
+import { GROUPES_SENIORS } from '../lib/groupes'
 import { validateFile } from '../lib/upload'
 import { useAuth } from '../hooks/useAuth'
-import { Card, PageHeader, Input, Button, Spinner, Avatar } from '../components/UI'
+import { Card, PageHeader, Input, Select, Button, Spinner, Avatar } from '../components/UI'
 import PhotoCropModal from '../components/PhotoCropModal'
 import { THEME } from '../theme'
 import { differenceInDays, differenceInHours } from 'date-fns'
 import {
   Crown, Handshake, Settings, Dumbbell, Plus, X, Pencil, Trash2, Camera,
-  Mail, Phone, GraduationCap, Puzzle, Check, Circle
+  Mail, Phone, GraduationCap, Puzzle, Check, Circle, Users
 } from 'lucide-react'
 
 // Même logique que StatsConnexionPage.jsx (joueurs), appliquée au staff.
@@ -37,6 +38,8 @@ const ROLES = [
   { value: 'preparateur', icon: Dumbbell, label: 'Préparateur physique', desc: 'Mêmes droits que le coach adjoint (saisie et analyse)', color: 'var(--danger)' },
 ]
 
+const EQUIPES = [{ value: '', label: 'Toutes les équipes' }, ...GROUPES_SENIORS.map(g => ({ value: g, label: `Équipe ${g}` }))]
+
 const AVATAR_COLORS = [
   { bg: '#B5D4F4', color: '#0C447C' },
   { bg: '#9FE1CB', color: '#085041' },
@@ -50,7 +53,7 @@ export default function StaffPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [showAdd, setShowAdd] = useState(false)
-  const [form, setForm] = useState({ nom: '', prenom: '', email: '', role: 'adjoint', telephone: '', diplome: '' })
+  const [form, setForm] = useState({ nom: '', prenom: '', email: '', role: 'adjoint', telephone: '', diplome: '', equipe: '' })
   const [saving, setSaving] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [result, setResult] = useState(null)
@@ -85,6 +88,7 @@ export default function StaffPage() {
       role: form.role,
       telephone: form.telephone || null,
       diplome: form.diplome || null,
+      equipe: form.equipe || null,
     }).select().single()
 
     if (error) {
@@ -121,7 +125,7 @@ export default function StaffPage() {
 
     setInviting(false)
     setSaving(false)
-    setForm({ nom: '', prenom: '', email: '', role: 'adjoint', telephone: '', diplome: '' })
+    setForm({ nom: '', prenom: '', email: '', role: 'adjoint', telephone: '', diplome: '', equipe: '' })
     setShowAdd(false)
     loadStaff()
   }
@@ -166,7 +170,7 @@ export default function StaffPage() {
   function startEditingInfo(s) {
     setInfoForm({
       nom: s.nom || '', prenom: s.prenom || '', telephone: s.telephone || '',
-      email: s.email || '', diplome: s.diplome || '', specialite: s.specialite || ''
+      email: s.email || '', diplome: s.diplome || '', specialite: s.specialite || '', equipe: s.equipe || ''
     })
     setEditingInfo(s.id)
   }
@@ -175,7 +179,8 @@ export default function StaffPage() {
     setSavingInfo(true)
     const { error } = await supabase.from('staff').update({
       nom: infoForm.nom, prenom: infoForm.prenom, telephone: infoForm.telephone,
-      email: infoForm.email, diplome: infoForm.diplome, specialite: infoForm.specialite
+      email: infoForm.email, diplome: infoForm.diplome, specialite: infoForm.specialite,
+      equipe: infoForm.equipe || null
     }).eq('id', staffId)
     setSavingInfo(false)
     if (error) {
@@ -266,6 +271,7 @@ export default function StaffPage() {
           <Input label="Email *" type="email" value={form.email} onChange={v => setForm(p => ({...p, email: v}))} placeholder="pierre@email.com" />
           <Input label="Téléphone" value={form.telephone} onChange={v => setForm(p => ({...p, telephone: v}))} placeholder="06..." />
           <Input label="Diplôme / Qualification" value={form.diplome} onChange={v => setForm(p => ({...p, diplome: v}))} placeholder="UEFA B, BPJEPS..." />
+          <Select label="Équipe suivie" value={form.equipe} onChange={v => setForm(p => ({...p, equipe: v}))} options={EQUIPES} />
 
           <div style={{ marginBottom: 12 }}>
             <label style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4 }}>Rôle et niveau d'accès *</label>
@@ -362,6 +368,7 @@ export default function StaffPage() {
                       <Input label="Diplôme" value={infoForm.diplome} onChange={v => setInfoForm(p => ({...p, diplome: v}))} />
                       <Input label="Spécialité" value={infoForm.specialite} onChange={v => setInfoForm(p => ({...p, specialite: v}))} />
                     </div>
+                    <Select label="Équipe suivie (affichage par défaut et notifications de matchs)" value={infoForm.equipe} onChange={v => setInfoForm(p => ({...p, equipe: v}))} options={EQUIPES} />
                     <Button variant="primary" style={{ width: '100%', marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }} onClick={() => saveInfo(s.id)} disabled={savingInfo}>
                       {savingInfo ? 'Enregistrement...' : <><Check size={13} /> Enregistrer</>}
                     </Button>
@@ -370,6 +377,7 @@ export default function StaffPage() {
 
                 {/* Infos contact */}
                 <div style={{ marginTop: 8, paddingTop: 8, borderTop: '0.5px solid var(--bg-secondary)' }}>
+                  <p style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}><Users size={11} /> {s.equipe ? `Équipe ${s.equipe}` : 'Toutes les équipes'}</p>
                   {s.email && <p style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}><Mail size={11} /> {s.email}</p>}
                   {s.telephone && <p style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}><Phone size={11} /> {s.telephone}</p>}
                   {s.diplome && <p style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 5 }}><GraduationCap size={11} /> {s.diplome}</p>}

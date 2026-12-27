@@ -38,3 +38,12 @@ describe('suivi des retours', () => {
     expect(presenceSeancesParSemaine([seance], { joueurs, statuts }, () => 'S47')).toEqual([{ label: 'S47', value: 50 }])
   })
 })
+
+describe('attendus limités à une équipe', () => {
+  const joueurs = [{ id: 'a', g: 'A' }, { id: 'b', g: 'B' }, { id: 'c', g: 'C' }]
+  const estConcerne = j => j.g === 'B'
+  it('séance : seulement l\'équipe regardée ; match : tous les convoqués', () => {
+    expect(attendus({ id: 's', type: 'seance' }, { joueurs, estConcerne }).map(j => j.id)).toEqual(['b'])
+    expect(attendus({ id: 'm', type: 'match' }, { joueurs, estConcerne, convoques: new Map([['m', new Set(['b', 'c'])]]) }).map(j => j.id)).toEqual(['b', 'c'])
+  })
+})

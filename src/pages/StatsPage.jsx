@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase, authHeaders } from '../lib/supabase'
+import { rangerPourMatch } from '../lib/groupes'
+import OptionsJoueurs from '../components/OptionsJoueurs'
 import { upsertOrQueue, flushQueue, getQueueCount } from '../lib/offlineQueue'
 import { validateFile } from '../lib/upload'
 import { exportCompoPDF } from '../utils/compoPDF'
@@ -249,13 +251,14 @@ export default function StatsPage() {
 
   async function loadData() {
     setLoading(true)
-    const [{ data: ev }, { data: jrs }, { data: st }, { data: si }, { data: sc }, { data: rp }] = await Promise.all([
+    const [{ data: ev }, { data: jrs }, { data: st }, { data: si }, { data: sc }, { data: rp }, { data: conv }] = await Promise.all([
       supabase.from('evenements').select('*').eq('id', eventId).single(),
-      supabase.from('joueurs').select('id,nom,prenom,poste,numero,photo_url,archive').order('nom'),
+      supabase.from('joueurs').select('id,nom,prenom,poste,numero,photo_url,archive,groupe').order('nom'),
       supabase.from('staff').select('id,nom,prenom,auth_id').order('nom'),
       supabase.from('stats_match').select('*').eq('evenement_id', eventId),
       supabase.from('stats_collectives').select('*').eq('evenement_id', eventId).maybeSingle(),
       supabase.from('rapports_match').select('*').eq('evenement_id', eventId).maybeSingle(),
+      supabase.from('convocations').select('joueur_id').eq('evenement_id', eventId).eq('convoque', true),
     ])
     if (eventIdRef.current !== eventId) return
     setEvent(ev)
@@ -267,7 +270,8 @@ export default function StatsPage() {
       ...Object.values(rp?.compo_visuelle || {}), ...(rp?.banc || []), rp?.capitaine_id,
       ...(rp?.chronologie || []).flatMap(e => [e.buteur_id, e.passeur_id, e.joueur_id, e.sortant_id, e.entrant_id]),
     ].filter(Boolean))
-    const jrsActifs = (jrs || []).filter(j => !j.archive || utilises.has(j.id))
+    // Convoqués en tête des listes de choix, puis l'équipe du match, puis les autres.
+    const jrsActifs = rangerPourMatch((jrs || []).filter(j => !j.archive || utilises.has(j.id)), ev, new Set((conv || []).map(c => c.joueur_id)))
     setJoueurs(jrsActifs)
     setStaffList(st || [])
     setStatsIndiv(si || [])
@@ -918,7 +922,7 @@ export default function StatsPage() {
                 if (ex) setFormJ({ note: ex.note || '', temps_jeu: ex.temps_jeu || '', buts: ex.buts || 0, passes_decisives: ex.passes_decisives || 0, titulaire: ex.titulaire !== false, carton_jaune: ex.carton_jaune || false, carton_rouge: ex.carton_rouge || false, penaltys_marques: ex.penaltys_marques ?? '', penaltys_rates: ex.penaltys_rates ?? '' })
                 else setFormJ({ note: '', temps_jeu: '', buts: 0, passes_decisives: 0, titulaire: true, carton_jaune: false, carton_rouge: false, penaltys_marques: '', penaltys_rates: '' })
               }} style={{ width: '100%', padding: '8px 10px', border: '0.5px solid var(--border)', borderRadius: 10, fontSize: 13, outline: 'none', boxSizing: 'border-box' }}>
-                {joueurs.map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom} — {j.poste}</option>)}
+                <OptionsJoueurs joueurs={joueurs} libelle={j => `${j.nom} ${j.prenom} — ${j.poste}`} />
               </select>
             </div>
             {/* La Note n'est plus saisie ici — elle est désormais calculée automatiquement
@@ -1047,7 +1051,7 @@ export default function StatsPage() {
                   <select value={t.joueur_id || ''} onChange={e => majTireur(i, 'joueur_id', e.target.value)}
                     style={{ padding: '6px 6px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 12, minWidth: 0, background: 'var(--bg-card)' }}>
                     <option value="">Tireur…</option>
-                    {joueurs.map(j => <option key={j.id} value={j.id}>{j.prenom} {j.nom}</option>)}
+                    <OptionsJoueurs joueurs={joueurs} libelle={j => `${j.prenom} ${j.nom}`} />
                   </select>
                   {[[true, 'Réussi', 'var(--success)', 'var(--success-bg)'], [false, 'Raté', 'var(--danger)', 'var(--danger-bg)']].map(([val, lbl, c, bg]) => (
                     <button key={lbl} type="button" onClick={() => majTireur(i, 'reussi', val)} style={{
@@ -1259,7 +1263,7 @@ export default function StatsPage() {
                     <select value={compo[pos.id] || ''} onChange={e => setCompo(p => ({...p, [pos.id]: e.target.value}))}
                       style={{ flex: 1, minWidth: 0, padding: '5px 8px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 11, outline: 'none', boxSizing: 'border-box' }}>
                       <option value="">— Choisir —</option>
-                      {joueurs.map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom}{j.numero ? ` (${j.numero})` : ''}</option>)}
+                      <OptionsJoueurs joueurs={joueurs} libelle={j => `${j.nom} ${j.prenom}${j.numero ? ` (${j.numero})` : ''}`} />
                     </select>
                     {joueur && (
                       <input type="number" placeholder="N°" value={joueur.numero ?? ''}
@@ -1284,7 +1288,7 @@ export default function StatsPage() {
                 <select value={joueurId} onChange={e => setBanc(p => p.map((v, idx) => idx === i ? e.target.value : v))}
                   style={{ width: '100%', padding: '5px 8px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 11, outline: 'none', boxSizing: 'border-box' }}>
                   <option value="">— Choisir —</option>
-                  {joueurs.map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom}</option>)}
+                  <OptionsJoueurs joueurs={joueurs} />
                 </select>
               </div>
             ))}
@@ -1504,12 +1508,12 @@ export default function StatsPage() {
                 <select value={chronoForm.buteur_id} onChange={e => setChronoForm(p => ({...p, buteur_id: e.target.value}))}
                   style={{ width: '100%', padding: '7px 8px', border: '0.5px solid var(--success)', borderRadius: 8, fontSize: 12, outline: 'none', boxSizing: 'border-box' }}>
                   <option value="">Buteur...</option>
-                  {joueurs.map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom}</option>)}
+                  <OptionsJoueurs joueurs={joueurs} />
                 </select>
                 <select value={chronoForm.passeur_id} onChange={e => setChronoForm(p => ({...p, passeur_id: e.target.value}))}
                   style={{ width: '100%', padding: '7px 8px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 12, outline: 'none', boxSizing: 'border-box' }}>
                   <option value="">Passeur (facultatif)...</option>
-                  {joueurs.map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom}</option>)}
+                  <OptionsJoueurs joueurs={joueurs} />
                 </select>
                 <select value={chronoForm.phase} onChange={e => setChronoForm(p => ({...p, phase: e.target.value}))}
                   style={{ width: '100%', padding: '7px 8px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 12, outline: 'none', boxSizing: 'border-box' }}>
@@ -1529,7 +1533,7 @@ export default function StatsPage() {
               <select value={chronoForm.joueur_id} onChange={e => setChronoForm(p => ({...p, joueur_id: e.target.value}))}
                 style={{ width: '100%', padding: '7px 8px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 12, outline: 'none', boxSizing: 'border-box', marginBottom: 8 }}>
                 <option value="">{chronoForm.type === 'penalty_rate' ? 'Tireur...' : 'Joueur...'}</option>
-                {joueurs.map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom}</option>)}
+                <OptionsJoueurs joueurs={joueurs} />
               </select>
             )}
             {chronoForm.type === 'changement' && (
@@ -1537,12 +1541,12 @@ export default function StatsPage() {
                 <select value={chronoForm.sortant_id} onChange={e => setChronoForm(p => ({...p, sortant_id: e.target.value}))}
                   style={{ width: '100%', padding: '7px 8px', border: '0.5px solid var(--danger)', borderRadius: 8, fontSize: 12, outline: 'none', boxSizing: 'border-box' }}>
                   <option value="">Sortant...</option>
-                  {joueurs.map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom}</option>)}
+                  <OptionsJoueurs joueurs={joueurs} />
                 </select>
                 <select value={chronoForm.entrant_id} onChange={e => setChronoForm(p => ({...p, entrant_id: e.target.value}))}
                   style={{ width: '100%', padding: '7px 8px', border: '0.5px solid var(--success)', borderRadius: 8, fontSize: 12, outline: 'none', boxSizing: 'border-box' }}>
                   <option value="">Entrant...</option>
-                  {joueurs.map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom}</option>)}
+                  <OptionsJoueurs joueurs={joueurs} />
                 </select>
               </div>
             )}

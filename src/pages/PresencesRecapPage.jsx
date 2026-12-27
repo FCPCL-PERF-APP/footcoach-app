@@ -1,4 +1,7 @@
 import { useState, useEffect } from 'react'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { joueurDansEquipe } from '../lib/groupes'
 import { supabase } from '../lib/supabase'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison } from '../lib/saison'
@@ -22,6 +25,7 @@ export default function PresencesRecapPage() {
   const [loadError, setLoadError] = useState(null)
   const [vue, setVue] = useState('hebdo')
   const [joueurs, setJoueurs] = useState([])
+  const [equipe, setEquipe] = useEquipeVue()
   const [seances, setSeances] = useState([])
   const [presences, setPresences] = useState([])
   // Décalage en semaines/mois par rapport à la période courante — 0 = semaine/mois en
@@ -35,7 +39,7 @@ export default function PresencesRecapPage() {
     setLoadError(null)
     const { debut } = bornesSaison()
     const [{ data: jrs, error: e1 }, { data: evs, error: e2 }] = await Promise.all([
-      supabase.from('joueurs').select('id,nom,prenom').eq('archive', false).order('nom'),
+      supabase.from('joueurs').select('id,nom,prenom,groupe').eq('archive', false).order('nom'),
       // Uniquement les séances d'entraînement collectif — les matchs ne répondent pas à
       // la question "qui a suivi la préparation à l'entraînement".
       supabase.from('evenements').select('id,date_heure').eq('type', 'seance')
@@ -86,7 +90,7 @@ export default function PresencesRecapPage() {
     return presences.filter(p => p.joueur_id === joueurId && evenementIds.includes(p.evenement_id))
   }
 
-  const recap = joueurs.map(j => {
+  const recap = joueurs.filter(j => joueurDansEquipe(j, equipe)).map(j => {
     const rows = presencesJoueur(j.id, seancesPeriode.map(e => e.id))
     const breakdown = computePresenceBreakdown(rows)
     // Taux collectif strict (présent seul, sans mélanger avec l'extérieur) — c'est
@@ -100,6 +104,8 @@ export default function PresencesRecapPage() {
   return (
     <div style={{ padding: 12 }}>
       <PageHeader title={<span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><CalendarDays size={18} /> Présences entraînements</span>} />
+
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} />
 
       {loadError && (
         <div style={{ marginBottom: 12 }}>

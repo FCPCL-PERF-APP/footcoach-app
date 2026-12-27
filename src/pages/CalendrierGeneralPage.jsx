@@ -1,5 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { dansEquipe } from '../lib/groupes'
 import { useAuth } from '../hooks/useAuth'
 import { bornesSaison } from '../lib/saison'
 import { Card, Spinner } from '../components/UI'
@@ -36,8 +39,11 @@ function toISODate(d) { return format(d, 'yyyy-MM-dd') }
 export default function CalendrierGeneralPage() {
   const { isStaff } = useAuth()
   const [loading, setLoading] = useState(true)
+  // Les journées (J1, J2…) se comptent par équipe : pas de vue « Tous » ici.
+  const [vue, setEquipe] = useEquipeVue()
+  const equipe = vue === 'tous' ? 'A' : vue
   const [seasonStart, setSeasonStart] = useState(null)
-  const [matchesByDate, setMatchesByDate] = useState({})
+  const [evenements, setEvenements] = useState([])
   const [joursManuel, setJoursManuel] = useState([])
   const [editingDate, setEditingDate] = useState(null)
 
@@ -51,16 +57,22 @@ export default function CalendrierGeneralPage() {
     setSeasonStart(debut)
 
     const [{ data: evs }, { data: jours }] = await Promise.all([
-      supabase.from('evenements').select('id, titre, type, match_type, date_heure')
+      supabase.from('evenements').select('id, titre, type, match_type, equipe, date_heure')
         .gte('date_heure', debut.toISOString()).lte('date_heure', fin.toISOString())
         .order('date_heure', { ascending: true }),
       supabase.from('calendrier_jours').select('*')
         .lte('date_debut', toISODate(fin)).gte('date_fin', toISODate(debut)),
     ])
 
+    setEvenements(evs || [])
+    setJoursManuel(jours || [])
+    setLoading(false)
+  }
+
+  const matchesByDate = useMemo(() => {
     let nChamp = 0, nCoupe = 0
     const map = {}
-    for (const ev of (evs || [])) {
+    for (const ev of evenements.filter(e => dansEquipe(e, equipe))) {
       const dateStr = ev.date_heure.slice(0, 10)
       let kind, label
       if (ev.type === 'seance') { kind = 'entrainement'; label = '' }
@@ -72,10 +84,8 @@ export default function CalendrierGeneralPage() {
       if (map[dateStr] && map[dateStr].kind !== 'entrainement' && kind === 'entrainement') continue
       map[dateStr] = { kind, label, evId: ev.id, titre: ev.titre }
     }
-    setMatchesByDate(map)
-    setJoursManuel(jours || [])
-    setLoading(false)
-  }
+    return map
+  }, [evenements, equipe])
 
   // Un jour peut être couvert par deux périodes en même temps (ex. la semaine de
   // coupure tombe pendant les vacances de Noël) — renvoie toutes celles qui
@@ -105,6 +115,8 @@ export default function CalendrierGeneralPage() {
       <p style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 12 }}>
         Vue d'ensemble de la saison{isStaff ? ' — touche un jour pour le marquer.' : '.'}
       </p>
+
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} sansTous />
 
       {/* Légende */}
       <Card style={{ marginBottom: 14 }}>

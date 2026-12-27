@@ -1,5 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { matchDeLEquipe } from '../lib/groupes'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison } from '../lib/saison'
 import { Card, PageHeader, Spinner } from '../components/UI'
@@ -46,14 +49,18 @@ function Top5({ title, icon: Icon, data, valueKey, valueSuffix = '' }) {
 export default function ClassementButeursPage() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('buts')
+  const [equipe, setEquipe] = useEquipeVue()
+  const demande = useRef(0)
   const [classements, setClassements] = useState({
     buteurs: [], passeurs: [], titularisations: [],
     tempsJeu: [], matchsJoues: [], distanceMoyMatch: []
   })
 
-  useEffect(() => { loadData() }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recharge quand l'équipe change
+  useEffect(() => { loadData() }, [equipe])
 
   async function loadData() {
+    const n = ++demande.current
     setLoading(true)
     const { debut, fin } = bornesSaison()
     const { data: eventsSaisonIds } = await supabase.from('evenements').select('id')
@@ -62,17 +69,18 @@ export default function ClassementButeursPage() {
 
     const [{ data: stats }, { data: footbar }, { data: joueurs }] = await Promise.all([
       toutLire(() => supabase.from('stats_match')
-        .select('*, joueurs(id,nom,prenom,poste), evenements(match_type)').in('evenement_id', idsSaison)),
+        .select('*, joueurs(id,nom,prenom,poste), evenements(match_type, equipe)').in('evenement_id', idsSaison)),
       toutLire(() => supabase.from('footbar')
-        .select('joueur_id, distance_km, evenements(type)').in('evenement_id', idsSaison)),
+        .select('joueur_id, distance_km, evenements(type, equipe)').in('evenement_id', idsSaison)),
       supabase.from('joueurs').select('id,nom,prenom,poste'),
     ])
 
+    if (n !== demande.current) return
     const jMap = {}
     ;(joueurs || []).forEach(j => { jMap[j.id] = j })
 
     // Filtrer matchs officiels (pas prépa)
-    const statsOfficiels = (stats || []).filter(s => s.evenements?.match_type !== 'preparation')
+    const statsOfficiels = (stats || []).filter(s => s.evenements?.match_type !== 'preparation' && matchDeLEquipe(s.evenements, equipe))
 
     // Agrégation par joueur
     const agg = {}
@@ -88,7 +96,7 @@ export default function ClassementButeursPage() {
 
     // Distance moyenne en match (footbar)
     const distAgg = {}
-    ;(footbar || []).filter(f => f.evenements?.type === 'match').forEach(f => {
+    ;(footbar || []).filter(f => f.evenements?.type === 'match' && matchDeLEquipe(f.evenements, equipe)).forEach(f => {
       const id = f.joueur_id
       if (!distAgg[id]) distAgg[id] = { joueur_id: id, ...jMap[id], distances: [] }
       if (f.distance_km > 0) distAgg[id].distances.push(f.distance_km)
@@ -128,6 +136,8 @@ export default function ClassementButeursPage() {
   return (
     <div style={{ padding: 12 }}>
       <PageHeader title={<span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Trophy size={18} /> Classements</span>} />
+
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} />
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
         {tabs.map(t => (

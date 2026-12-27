@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { dansEquipe, equipeParDefaut, suffixeEquipe } from '../lib/groupes'
 import { resultatMatch } from '../lib/resultats'
 import { etatsMatchs, libelleMatch } from '../lib/matchJoueur'
 import { useAuth } from '../hooks/useAuth'
@@ -22,7 +25,8 @@ export default function CalendrierVisuelPage() {
   const [events, setEvents] = useState([])
   const [currentMonth, setCurrentMonth] = useState(new Date())
   const [selectedDay, setSelectedDay] = useState(null)
-  const [dayEvents, setDayEvents] = useState([])
+  const [equipe, setEquipe] = useEquipeVue()
+  const [mesConvocations, setMesConvocations] = useState(new Set())
   // Résultats des matchs déjà joués, par événement (score saisi dans Stats > Collectif).
   const [resultats, setResultats] = useState({})
 
@@ -32,6 +36,11 @@ export default function CalendrierVisuelPage() {
 
   useEffect(() => { loadEvents() }, [])
   useEffect(() => { if (joueurId) etatsMatchs(joueurId).then(setEtats, () => {}) }, [joueurId])
+  useEffect(() => {
+    if (!joueurId) return
+    supabase.from('convocations').select('evenement_id').eq('joueur_id', joueurId).eq('convoque', true)
+      .then(({ data }) => setMesConvocations(new Set((data || []).map(c => c.evenement_id))), () => {})
+  }, [joueurId])
 
   async function loadEvents() {
     const [{ data }, { data: scores }] = await Promise.all([
@@ -51,15 +60,16 @@ export default function CalendrierVisuelPage() {
   // Padding début (lundi = 1)
   const startPad = (monthStart.getDay() + 6) % 7
 
+  const monEquipe = isJoueur && equipe === equipeParDefaut(profile, true)
+  const visibles = events.filter(e => dansEquipe(e, equipe) || (monEquipe && mesConvocations.has(e.id)))
   function getEventsForDay(day) {
-    return events.filter(e => e.date_heure && isSameDay(parseISO(e.date_heure), day))
+    return visibles.filter(e => e.date_heure && isSameDay(parseISO(e.date_heure), day))
   }
 
   function handleDayClick(day) {
-    const evs = getEventsForDay(day)
     setSelectedDay(day)
-    setDayEvents(evs)
   }
+  const dayEvents = selectedDay ? getEventsForDay(selectedDay) : []
 
   return (
     <div style={{ padding: 12 }}>
@@ -83,6 +93,8 @@ export default function CalendrierVisuelPage() {
           Auj.
         </button>
       </div>
+
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} />
 
       {/* Jours de la semaine */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 2, marginBottom: 4 }}>
@@ -178,7 +190,7 @@ export default function CalendrierVisuelPage() {
                     <span style={{ fontSize: 11, fontWeight: 600, color: TYPE_COLORS[ev.type], marginRight: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       {ev.type === 'match' ? <Swords size={11} /> : <Footprints size={11} />} {ev.type === 'match' ? 'Match' : 'Séance'}
                     </span>
-                    <span style={{ fontSize: 14, fontWeight: 700 }}>{ev.titre}</span>
+                    <span style={{ fontSize: 14, fontWeight: 700 }}>{ev.titre}{suffixeEquipe(ev)}</span>
                   </div>
                   <span style={{ fontSize: 13, color: 'var(--text-secondary)', fontWeight: 600 }}>
                     {format(parseISO(ev.date_heure), "HH'h'mm")}
@@ -244,7 +256,7 @@ export default function CalendrierVisuelPage() {
       {!selectedDay && (
         <div style={{ textAlign: 'center', padding: '16px 0' }}>
           <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {events.filter(e => isSameMonth(parseISO(e.date_heure), currentMonth)).length} événement(s) ce mois
+            {visibles.filter(e => isSameMonth(parseISO(e.date_heure), currentMonth)).length} événement(s) ce mois
           </p>
           <p style={{ fontSize: 11, color: 'var(--border)', marginTop: 4 }}>Clique sur un jour pour voir le détail</p>
         </div>

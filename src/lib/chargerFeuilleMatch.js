@@ -1,5 +1,6 @@
 // Charge tout ce qu'il faut pour la Feuille de match d'un événement (une requête par table).
 import { supabase } from './supabase'
+import { GROUPES_SENIORS, equipeDuMatch, matchDeLEquipe } from './groupes'
 import { joueursDuMatch, etapesFeuille, CASES_APRES_MATCH } from './feuilleMatch'
 
 export async function chargerFeuilleMatch(evenementId) {
@@ -30,15 +31,15 @@ export async function chargerFeuilleMatch(evenementId) {
   return { event: ev.data, cibles, rapport, score: sc.data, notes: notes.data || [], rpeIds, ...avancement }
 }
 
-// Dernier match joué (dans les 7 jours) dont la feuille n'est pas complète — pour l'accueil staff.
-export async function dernierMatchACompleter() {
+// Dernier match joué (dans les 7 jours) de chaque équipe dont la feuille n'est pas
+// complète — pour l'accueil staff. `equipe` : 'tous' ou A-D.
+export async function derniersMatchsACompleter(equipe = 'tous') {
   const maintenant = new Date()
   const ilYa7j = new Date(maintenant.getTime() - 7 * 24 * 60 * 60 * 1000)
-  const { data } = await supabase.from('evenements').select('id')
+  const { data } = await supabase.from('evenements').select('id, equipe')
     .eq('type', 'match').lte('date_heure', maintenant.toISOString()).gte('date_heure', ilYa7j.toISOString())
-    .order('date_heure', { ascending: false }).limit(1)
-  if (!data?.length) return null
-  const f = await chargerFeuilleMatch(data[0].id)
-  if (f.erreur || f.faites >= f.total) return null
-  return f
+    .order('date_heure', { ascending: false })
+  const derniers = GROUPES_SENIORS.map(g => (data || []).find(m => equipeDuMatch(m) === g && matchDeLEquipe(m, equipe))).filter(Boolean)
+  const feuilles = await Promise.all(derniers.map(m => chargerFeuilleMatch(m.id)))
+  return feuilles.filter(f => !f.erreur && f.faites < f.total)
 }

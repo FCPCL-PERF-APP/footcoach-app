@@ -9,7 +9,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
 window.scrollTo = () => {}
 const iso = j => new Date(Date.now() + j * 864e5).toISOString()
-const evs = [-30, -8, -1, 0.1, 2, 5].map((d, i) => ({ id: 'e' + i, type: i % 2 ? 'match' : 'seance', titre: 'Ev' + i, date_heure: iso(d), domicile: true, match_type: 'championnat' }))
+const evs = [-30, -8, -1, 0.1, 2, 5].map((d, i) => ({ id: 'e' + i, type: i % 2 ? 'match' : 'seance', titre: 'Ev' + i, date_heure: iso(d), domicile: true, match_type: 'championnat', equipe: i === 5 ? 'B' : 'A' }))
 const J = [{ id: 'j1', nom: 'A', prenom: 'L', archive: false }, { id: 'j2', nom: 'B', prenom: 'M', archive: false }]
 const D = { evenements: evs, joueurs: J, joueurs_equipe: J, staff: [{ id: 's', nom: 'C', prenom: 'D', auth_id: 'u' }],
   match_live: [{ evenement_id: 'e3', statut: 'en_cours', faits: [], score_pour: 0, score_contre: 0 }], match_publications: [{ evenement_id: 'e5', compo: null, causerie: { causerie: 'x' } }], live_operateurs: [{ evenement_id: 'e3', joueur_id: 'j1' }],
@@ -23,8 +23,8 @@ vi.mock('./hooks/useAuth', () => ({ AuthProvider: ({ children }) => children, us
 vi.mock('./hooks/usePush', () => ({ usePush: () => ({}) }))
 
 const PAGES = {
-  staff: ['/', '/calendrier', '/dashboard', '/calendrier-visuel', '/match-live/e3', '/stats/e3', '/match/e3', '/analyse', '/tableau-effectif', '/joueurs', '/joueurs/j1', '/messages', '/rpe', '/footbar', '/charge-hebdo', '/staff'],
-  joueur: ['/', '/calendrier', '/calendrier-visuel', '/match-live/e3', '/match-live/e5', '/mon-suivi', '/mon-bilan', '/ma-fiche', '/mes-objectifs', '/mes-badges', '/joueurs', '/messages'],
+  staff: ['/', '/calendrier', '/dashboard', '/calendrier-visuel', '/match-live/e3', '/stats/e3', '/match/e3', '/analyse', '/tableau-effectif', '/joueurs', '/joueurs/j1', '/messages', '/rpe', '/footbar', '/charge-hebdo', '/staff', '/bilan-saison', '/classement', '/stats-matchs', '/presences-recap', '/correlation', '/calendrier-general', '/fun', '/search'],
+  joueur: ['/', '/calendrier', '/calendrier-visuel', '/match-live/e3', '/match-live/e5', '/mon-suivi', '/mon-bilan', '/ma-fiche', '/mes-objectifs', '/mes-badges', '/joueurs', '/messages', '/calendrier-general', '/fun'],
 }
 describe.each(['coach', 'adjoint', 'joueur'])('%s : les pages s\'affichent sans planter', role => {
   it.each(PAGES[role === 'joueur' ? 'joueur' : 'staff'])('%s', async chemin => {

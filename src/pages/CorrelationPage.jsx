@@ -1,5 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { matchDeLEquipe } from '../lib/groupes'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison } from '../lib/saison'
 import { Card, PageHeader, Spinner } from '../components/UI'
@@ -44,13 +47,17 @@ export default function CorrelationPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [data, setData] = useState([])
+  const [equipe, setEquipe] = useEquipeVue()
+  const demande = useRef(0)
   const [correlationCharge, setCorrelationCharge] = useState(null)
   const [correlationPerf, setCorrelationPerf] = useState(null)
   const [dimension, setDimension] = useState('charge') // 'charge' | 'perf' — pilote le graphique/tableau
 
-  useEffect(() => { loadData() }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recharge quand l'équipe change
+  useEffect(() => { loadData() }, [equipe])
 
   async function loadData() {
+    const n = ++demande.current
     setLoading(true)
     setLoadError(null)
     const { debut, fin } = bornesSaison()
@@ -60,12 +67,14 @@ export default function CorrelationPage() {
     const idsSaison = (eventsSaisonIds || []).map(e => e.id)
 
     // Récupère les RPE et les stats collectives liés aux mêmes événements, de la saison en cours
-    const [{ data: rpeData, error: e1 }, { data: statsData, error: e2 }] = await Promise.all([
+    const [{ data: rpeData, error: e1 }, { data: statsRaw, error: e2 }] = await Promise.all([
       toutLire(() => supabase.from('rpe').select('evenement_id, difficulte, fatigue, implication, motivation, perf_individuelle, perf_collective')
         .in('evenement_id', idsSaison).order('created_at', { ascending: false })),
-      supabase.from('stats_collectives').select('*, evenements(titre, date_heure)')
+      supabase.from('stats_collectives').select('*, evenements(titre, date_heure, equipe)')
         .in('evenement_id', idsSaison).order('created_at', { ascending: false })
     ])
+    if (n !== demande.current) return
+    const statsData = (statsRaw || []).filter(s => matchDeLEquipe(s.evenements, equipe))
     if (e1 || e2) { setLoadError((e1 || e2).message); setLoading(false); return }
 
     // Moyennes charge / perf ressentie par événement
@@ -142,6 +151,8 @@ export default function CorrelationPage() {
   return (
     <div style={{ padding: 12 }}>
       <PageHeader title={<span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><TrendingDown size={18} /> Corrélation RPE / Perf.</span>} />
+
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} />
 
       {loadError && (
         <Card style={{ marginBottom: 12, background: 'var(--danger-bg)' }}>

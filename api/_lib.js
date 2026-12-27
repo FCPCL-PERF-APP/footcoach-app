@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import * as Sentry from '@sentry/node'
+import { destinataires } from '../src/lib/groupes.js'
 
 let sentryInitialized = false
 function initSentryServer() {
@@ -46,6 +47,18 @@ export async function idsAttendusRpe(supabase, ev) {
   const indispo = new Set((pres || []).filter(p => p.statut === 'absent' || p.statut === 'blesse').map(p => p.joueur_id))
   const { data: convocs } = await supabase.from('convocations').select('joueur_id').eq('evenement_id', ev.id).eq('convoque', true)
   return new Set((convocs || []).map(c => c.joueur_id).filter(id => !indispo.has(id)))
+}
+
+// Comptes à prévenir pour un événement ({ id?, type, equipe }), cf. destinataires().
+export async function comptesConcernes(supabase, ev) {
+  const [{ data: joueurs }, { data: staff }, { data: convocs }] = await Promise.all([
+    supabase.from('joueurs').select('id, auth_id, groupe').eq('archive', false).not('auth_id', 'is', null),
+    supabase.from('staff').select('auth_id, equipe').not('auth_id', 'is', null),
+    ev.id && ev.type === 'match'
+      ? supabase.from('convocations').select('joueur_id').eq('evenement_id', ev.id).eq('convoque', true) : { data: [] },
+  ])
+  const d = destinataires(ev, { joueurs: joueurs || [], staff: staff || [], convoques: new Set((convocs || []).map(c => c.joueur_id)) })
+  return { joueurs: d.joueurs.map(j => j.auth_id), staff: d.staff.map(s => s.auth_id) }
 }
 
 export async function sendPushToSubscriptions(webpush, supabase, authIds, payload) {

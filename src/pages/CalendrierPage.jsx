@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { GROUPES_SENIORS, suffixeEquipe } from '../lib/groupes'
+import { GROUPES_SENIORS, suffixeEquipe, dansEquipe, equipeParDefaut } from '../lib/groupes'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
 import { supabase, authHeaders } from '../lib/supabase'
 import { resumeTab } from '../lib/tirsAuBut'
 import { etatsMatchs, libelleMatch } from '../lib/matchJoueur'
@@ -29,7 +31,10 @@ const MATCH_TYPE_LABELS = {
 export default function CalendrierPage() {
   const { isCoach, isAdjoint, isJoueur, profile } = useAuth()
   const navigate = useNavigate()
+  const [equipe, setEquipe] = useEquipeVue()
   const [events, setEvents] = useState([])
+  // Joueur : matchs où il est convoqué, même avec une autre équipe que la sienne.
+  const [mesConvocations, setMesConvocations] = useState(new Set())
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [showRecurring, setShowRecurring] = useState(false)
@@ -47,6 +52,12 @@ export default function CalendrierPage() {
   const [queueCount, setQueueCount] = useState(0)
 
   useEffect(() => { loadEvents() }, [])
+  const joueurId = isJoueur ? profile?.id : null
+  useEffect(() => {
+    if (!joueurId) return
+    supabase.from('convocations').select('evenement_id').eq('joueur_id', joueurId).eq('convoque', true)
+      .then(({ data }) => setMesConvocations(new Set((data || []).map(c => c.evenement_id))), () => {})
+  }, [joueurId])
 
   // Synchronise les présences saisies hors-ligne (ex: au stade, en zone blanche) dès
   // que la page se charge, en plus du flush automatique déclenché au retour réseau.
@@ -65,6 +76,9 @@ export default function CalendrierPage() {
     setLoading(false)
   }
 
+  // Nouveau match : par défaut dans l'équipe regardée.
+  const equipeForm = form.equipe || (equipe === 'tous' ? 'A' : equipe)
+
   async function saveEvent() {
     if (!form.titre || !form.date) return
     setSaving(true)
@@ -75,7 +89,7 @@ export default function CalendrierPage() {
       rdv_heure: form.type === 'match' ? form.rdv_heure : null,
       rdv_lieu: form.type === 'match' ? form.rdv_lieu : null,
       match_type: form.type === 'match' ? form.match_type : null,
-      equipe: (form.type === 'match' && form.equipe) || 'A',
+      equipe: form.type === 'match' ? equipeForm : 'A',
       // Commentaire libre du coach (synthétique, RDV sur place...) — visible par tous
       // sur la carte du match, éditable uniquement par le coach.
       commentaire: form.type === 'match' ? (form.commentaire || null) : null,
@@ -100,12 +114,12 @@ export default function CalendrierPage() {
       fetch('/api/notif-evenement', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-        body: JSON.stringify({ titre: payload.titre, dateStr, reschedule: !!reschedule })
+        body: JSON.stringify({ titre: payload.titre + suffixeEquipe(payload), dateStr, reschedule: !!reschedule, type: payload.type, equipe: payload.equipe, evenementId: editingEvent?.id })
       }).catch(err => console.error('Erreur notif événement:', err))
     }
 
     setShowAdd(false); setEditingEvent(null)
-    setForm({ type: 'match', titre: '', date: '', heure: '15:00', lieu: '', domicile: true, rdv_heure: '14:00', rdv_lieu: '', commentaire: '', duree_min: '' })
+    setForm({ type: 'match', titre: '', date: '', heure: '15:00', lieu: '', domicile: true, rdv_heure: '14:00', rdv_lieu: '', match_type: 'championnat', commentaire: '', duree_min: '' })
     loadEvents()
   }
 
@@ -167,7 +181,9 @@ export default function CalendrierPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const filtered = events.filter(e => filterType === 'tous' || e.type === filterType)
+  const monEquipe = isJoueur && equipe === equipeParDefaut(profile, true)
+  const filtered = events.filter(e => (filterType === 'tous' || e.type === filterType)
+    && (dansEquipe(e, equipe) || (monEquipe && mesConvocations.has(e.id))))
   // Un événement reste dans "À venir" jusqu'à la fin de sa journée (et non jusqu'à son heure
   // de début) : pendant et juste après un match, il faut pouvoir le retrouver tout de suite
   // pour saisir les stats, sans aller le chercher dans "Passés".
@@ -179,18 +195,13 @@ export default function CalendrierPage() {
   const upcoming = filtered.filter(enCoursOuAVenir)
   const past = filtered.filter(e => !enCoursOuAVenir(e)).reverse()
 
-  // Initialiser l'événement passé sélectionné
-  useEffect(() => {
-    if (past.length > 0 && !selectedPastEvent) setSelectedPastEvent(past[0].id)
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- vérifié : recharge uniquement quand ces valeurs changent
-  }, [past.length])
-
-  const selectedPastEventData = past.find(e => e.id === selectedPastEvent)
+  // Événement passé affiché : celui choisi, sinon le plus récent de la liste filtrée.
+  const selectedPastEventData = past.find(e => e.id === selectedPastEvent) || past[0]
 
   function formatEventLabel(ev) {
     if (!ev) return ''
     const dateStr = ev.date_heure ? format(parseISO(ev.date_heure), 'd MMM yyyy', { locale: fr }) : ''
-    return `${ev.titre} — ${dateStr}`
+    return `${ev.titre}${suffixeEquipe(ev)} — ${dateStr}`
   }
 
   return (
@@ -240,6 +251,9 @@ export default function CalendrierPage() {
 
       {/* Staff : RPE et Footbar du dernier événement, à relancer sans quitter l'Agenda */}
       {(isCoach || isAdjoint) && <SuiviRetoursCard compact />}
+
+      {/* Équipe : les séances sont communes à tous */}
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} style={{ marginBottom: 8 }} />
 
       {/* Filtres type */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
@@ -296,7 +310,7 @@ export default function CalendrierPage() {
               <Select label="Domicile / Déplacement" value={form.domicile ? 'dom' : 'dep'}
                 onChange={v => setForm(p => ({...p, domicile: v === 'dom'}))}
                 options={[{value:'dom',label:'Domicile'},{value:'dep',label:'Déplacement'}]} />
-              <Select label="Équipe" value={form.equipe || 'A'} onChange={v => setForm(p => ({...p, equipe: v}))}
+              <Select label="Équipe" value={equipeForm} onChange={v => setForm(p => ({...p, equipe: v}))}
                 options={GROUPES_SENIORS.map(g => ({ value: g, label: `Équipe ${g}` }))} />
               <Select label="Type de match" value={form.match_type || 'championnat'}
                 onChange={v => setForm(p => ({...p, match_type: v}))}
@@ -355,7 +369,7 @@ export default function CalendrierPage() {
               <>
                 <div style={{ marginBottom: 14 }}>
                   <label style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4 }}>Choisir un événement</label>
-                  <select value={selectedPastEvent} onChange={e => setSelectedPastEvent(e.target.value)}
+                  <select value={selectedPastEventData?.id || ''} onChange={e => setSelectedPastEvent(e.target.value)}
                     style={{ width: '100%', padding: '10px 12px', border: '0.5px solid var(--border)', borderRadius: 12, fontSize: 13, outline: 'none', boxSizing: 'border-box', background: 'var(--bg-card)' }}>
                     {past.map(ev => (
                       <option key={ev.id} value={ev.id}>{formatEventLabel(ev)}</option>

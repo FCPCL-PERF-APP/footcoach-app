@@ -57,7 +57,7 @@ export default function LoginPage() {
           {showReset ? 'Réinitialiser' : 'Connexion'}
         </h2>
         <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 20 }}>
-          {showReset ? 'Entre ton email pour recevoir un lien' : 'Application de suivi — Équipe A'}
+          {showReset ? 'Entre ton email pour recevoir un lien' : 'Application de suivi — Seniors'}
         </p>
 
         {!showReset ? (

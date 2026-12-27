@@ -1,15 +1,18 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { joueurDansEquipe, suffixeEquipe, uneSeuleEquipe } from '../lib/groupes'
 import { toutLire } from '../lib/toutLire'
 import { Card, PageHeader, BarChart, Spinner, ListRow, IconTile, StatTile } from '../components/UI'
 import { THEME, CAT_COLORS } from '../theme'
 import { computePresenceBreakdown } from '../lib/presenceStats'
 import { labelSaison } from '../lib/saison'
 import { computeAlertes, alertKey, fetchNonConvoqueSet } from '../lib/alertes'
-import { dernierMatchACompleter } from '../lib/chargerFeuilleMatch'
+import { derniersMatchsACompleter } from '../lib/chargerFeuilleMatch'
 import { intensiteRpe } from '../lib/charge'
-import { presenceSeancesParSemaine } from '../lib/suiviRetours'
+import { attendus, presenceSeancesParSemaine } from '../lib/suiviRetours'
 import SuiviRetoursCard from '../components/SuiviRetoursCard'
 import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
@@ -91,12 +94,18 @@ export default function DashboardPage() {
   const [presenceEvolution, setPresenceEvolution] = useState([])
   const [prochainEvent, setProchainEvent] = useState(null)
   const [nbAlertes, setNbAlertes] = useState(0)
-  const [aujourdhui, setAujourdhui] = useState({ presencesAConfirmer: [], rpeManquants: 0, convocationsManquantes: [] })
-  // Dernier match des 7 derniers jours dont la Feuille de match n'est pas complète.
-  const [feuilleACompleter, setFeuilleACompleter] = useState(null)
+  const [aujourdhui, setAujourdhui] = useState({ presencesAReporter: [], rpeManquants: 0, convocationsManquantes: [] })
+  // Dernier match de chaque équipe (7 derniers jours) dont la Feuille de match n'est pas complète.
+  const [feuillesACompleter, setFeuillesACompleter] = useState([])
+  const [equipe, setEquipe] = useEquipeVue()
+  const demande = useRef(0)
   const [sansRpe7j, setSansRpe7j] = useState([])
   const [rpeParItemNb, setRpeParItemNb] = useState(0)
-  useEffect(() => { dernierMatchACompleter().then(setFeuilleACompleter, () => {}) }, [])
+  useEffect(() => {
+    let actif = true
+    derniersMatchsACompleter(equipe).then(f => { if (actif) setFeuillesACompleter(f) }, () => {})
+    return () => { actif = false }
+  }, [equipe])
   const [alertesTraitees, setAlertesTraitees] = useState(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('fcpcl-alertes-v2') || '{}')
@@ -135,34 +144,47 @@ export default function DashboardPage() {
     } catch { /* localStorage indisponible, on ignore */ }
   }
 
-  useEffect(() => { loadDashboard() }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recharge quand l'équipe change
+  useEffect(() => { loadDashboard() }, [equipe])
 
   async function loadDashboard() {
+    const n = ++demande.current
+    const perime = () => n !== demande.current // l'équipe a changé pendant le chargement
     setLoading(true)
+    // Équipe choisie : ses joueurs habituels (RPE, présences, Footbar) et ses matchs. Le tri
+    // se fait dans la requête, sinon les N dernières lignes seraient celles des autres.
+    const toutes = equipe === 'tous'
+    const { data: actifs } = await supabase.from('joueurs').select('id,nom,prenom,groupe').eq('archive', false).order('nom')
+    if (perime()) return
+    const joueursData = (actifs || []).filter(j => joueurDansEquipe(j, equipe))
+    const idsJoueurs = joueursData.map(j => j.id)
+    const desJoueurs = q => (toutes ? q : q.in('joueur_id', idsJoueurs))
+    const desMatchs = (q, col = 'equipe') => (toutes ? q : q.eq(col, equipe))
+
     const [{ data: rpeData }, { data: footData }, { data: statsDataRaw },
-           { data: joueursData }, { data: presencesData }, { data: eventsData },
+           { data: presencesData }, { data: eventsData },
            { data: absencesData }] = await Promise.all([
       // Triées par date de l'événement (evenements.date_heure), pas par created_at :
       // une resaisie/import de présences ou de RPE sur un événement ancien remonte son
       // created_at à aujourd'hui, ce qui le faisait passer devant des événements plus
       // récents dans la fenêtre des N lignes récupérées — et donc apparaître en tête
       // de "Évolution présences/RPE" à la place des séances réellement les plus proches.
-      supabase.from('rpe').select('*, joueurs(id,nom,prenom), evenements(date_heure,type)').order('date_heure', { foreignTable: 'evenements', ascending: false }).limit(300),
+      desJoueurs(supabase.from('rpe').select('*, joueurs(id,nom,prenom), evenements(date_heure,type)')).order('date_heure', { foreignTable: 'evenements', ascending: false }).limit(300),
       // Jointure evenements(type) pour ne garder que les données prises en match — sinon
       // la distance moyenne "match" se retrouvait diluée par les footbar de séances
       // d'entraînement, cf. ClassementButeursPage.jsx qui applique le même filtre.
-      supabase.from('footbar').select('joueur_id, evenement_id, distance_km, joueurs(nom,prenom), evenements(type)').order('created_at', { ascending: false }).limit(100),
-      supabase.from('stats_collectives').select('*, evenements(date_heure,titre,match_type)').order('created_at', { ascending: false }).limit(20),
-      supabase.from('joueurs').select('id,nom,prenom').eq('archive', false).order('nom'),
-      supabase.from('presences').select('*, evenements(date_heure)').order('date_heure', { foreignTable: 'evenements', ascending: false }).limit(500),
-      supabase.from('evenements').select('*').gte('date_heure', new Date().toISOString()).order('date_heure', { ascending: true }).limit(1),
-      toutLire(() => supabase.from('presences').select('joueur_id, statut, evenement_id').in('statut', ['absent','blesse'])),
+      desJoueurs(supabase.from('footbar').select('joueur_id, evenement_id, distance_km, joueurs(nom,prenom), evenements(type)')).order('created_at', { ascending: false }).limit(100),
+      desMatchs(supabase.from('stats_collectives').select('*, evenements!inner(date_heure,titre,match_type,equipe)'), 'evenements.equipe').order('created_at', { ascending: false }).limit(20),
+      desJoueurs(supabase.from('presences').select('*, evenements(date_heure)')).order('date_heure', { foreignTable: 'evenements', ascending: false }).limit(500),
+      (toutes ? supabase.from('evenements').select('*') : supabase.from('evenements').select('*').or(`type.neq.match,equipe.eq.${equipe}`))
+        .gte('date_heure', new Date().toISOString()).order('date_heure', { ascending: true }).limit(1),
+      toutLire(() => desJoueurs(supabase.from('presences').select('joueur_id, statut, evenement_id').in('statut', ['absent','blesse']))),
     ])
 
     // 8 dernières semaines : RPE (intensité, ressenti, par joueur) et séances (présence).
     const depuis8sem = new Date(Date.now() - 56 * 24 * 60 * 60 * 1000).toISOString()
     const [{ data: rpe8 }, { data: seances8 }] = await Promise.all([
-      toutLire(() => supabase.from('rpe').select('joueur_id, evenement_id, intensite, difficulte, fatigue, implication, motivation, perf_individuelle, perf_collective, evenements!inner(date_heure)')
+      toutLire(() => desJoueurs(supabase.from('rpe').select('joueur_id, evenement_id, intensite, difficulte, fatigue, implication, motivation, perf_individuelle, perf_collective, evenements!inner(date_heure)'))
         .gte('evenements.date_heure', depuis8sem).lte('evenements.date_heure', new Date().toISOString())),
       supabase.from('evenements').select('id, date_heure').eq('type', 'seance')
         .gte('date_heure', depuis8sem).lte('date_heure', new Date().toISOString()).order('date_heure'),
@@ -171,6 +193,7 @@ export default function DashboardPage() {
     const { data: presSeances8 } = idsSeances8.length
       ? await toutLire(() => supabase.from('presences').select('joueur_id, evenement_id, statut').in('evenement_id', idsSeances8))
       : { data: [] }
+    if (perime()) return
     const il7j = Date.now() - 7 * 24 * 60 * 60 * 1000
     const rpe7j = (rpe8 || []).filter(r => new Date(r.evenements.date_heure).getTime() >= il7j)
     const moyenne = v => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null)
@@ -184,9 +207,6 @@ export default function DashboardPage() {
     // BadgesJoueurPage — utilisé pour la série de résultats "Résultats récents".
     const statsData = statsDataTousMatchs
       .filter(s => s.evenements?.match_type !== 'preparation')
-
-    // Set des joueurs absents/blessés sur au moins un événement récent
-    const joueursAbsentsBlessesSurEvenement = new Set((absencesData || []).map(p => p.joueur_id))
 
     // Prochain événement
     setProchainEvent(eventsData?.[0] || null)
@@ -224,6 +244,7 @@ export default function DashboardPage() {
     // avec une autre équipe ce jour-là, cf. MonSuiviPage.jsx) — sinon sa distance
     // faussait la moyenne collective de l'équipe pour ce match.
     const nonConvoqueSet = await fetchNonConvoqueSet(supabase, [...(rpeData || []), ...(footData || [])])
+    if (perime()) return
     const distances = (footData || [])
       .filter(f => f.evenements?.type === 'match')
       .filter(f => !nonConvoqueSet.has(`${f.joueur_id}_${f.evenement_id}`))
@@ -286,71 +307,58 @@ export default function DashboardPage() {
     // Résultats
     const matchResults = (statsData || []).map(s => s.buts_marques > s.buts_encaisses ? 'V' : s.buts_marques === s.buts_encaisses ? 'N' : 'D')
     setStatsMatchs({ victoires: matchResults.filter(r => r === 'V').length, nuls: matchResults.filter(r => r === 'N').length, defaites: matchResults.filter(r => r === 'D').length, serie: matchResults.slice(0, 5) })
+    // Toutes équipes confondues, « 3 défaites de suite » n'aurait pas de sens.
+    const serieAlerte = uneSeuleEquipe(statsData.map(s => s.evenements)) ? matchResults : []
 
     // Alertes — calcul partagé avec BottomNav.jsx (cf. lib/alertes.js) pour que le
     // badge du menu "Plus" pointe sur exactement les mêmes alertes qu'ici.
-    const { alertes: alertList, alertesCollectives: collAlertes } = computeAlertes({ rpeData, joueursData, matchResults, absencesData, nonConvoqueSet })
+    const { alertes: alertList, alertesCollectives: collAlertes } = computeAlertes({ rpeData, joueursData, matchResults: serieAlerte, absencesData, nonConvoqueSet })
     setAlertes(alertList.slice(0, 6))
     setAlertesCollectives(collAlertes)
     setNbAlertes(alertList.length + collAlertes.length)
 
     // ===== AUJOURD'HUI / À FAIRE =====
     const now = new Date()
-    const dans2j = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString()
     const dans7j = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()
     const il3j = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString()
 
     const [
-      { data: eventsProches },
       { data: eventsMatchs7j },
       { data: eventsRecents },
     ] = await Promise.all([
-      supabase.from('evenements').select('*')
-        .gte('date_heure', now.toISOString()).lte('date_heure', dans2j)
-        .order('date_heure', { ascending: true }),
-      supabase.from('evenements').select('*')
-        .eq('type', 'match')
+      desMatchs(supabase.from('evenements').select('*').eq('type', 'match'))
         .gte('date_heure', now.toISOString()).lte('date_heure', dans7j)
         .order('date_heure', { ascending: true }),
-      supabase.from('evenements').select('id,titre,date_heure')
+      supabase.from('evenements').select('id,type,titre,equipe,date_heure')
         .lte('date_heure', now.toISOString()).gte('date_heure', il3j),
     ])
 
-    // Présences non confirmées : séance → tous les joueurs, match → seulement les convoqués
-    const presencesAConfirmer = (await Promise.all((eventsProches || []).map(async ev => {
-      let candidats = joueursData || []
-      if (ev.type === 'match') {
-        const { data: convocs } = await supabase.from('convocations').select('joueur_id')
-          .eq('evenement_id', ev.id).eq('convoque', true)
-        const convoqueIds = new Set((convocs || []).map(c => c.joueur_id))
-        candidats = candidats.filter(j => convoqueIds.has(j.id))
-      }
-      const { data: pres } = await supabase.from('presences').select('joueur_id').eq('evenement_id', ev.id)
-      const reponduIds = new Set((pres || []).map(p => p.joueur_id))
-      const sansReponse = candidats.filter(j => !reponduIds.has(j.id))
-      return sansReponse.length > 0 ? { event: ev, nb: sansReponse.length } : null
-    }))).filter(Boolean)
-
-    // RPE manquants sur les événements récents, en excluant absents/blessés et, pour un
-    // match, les joueurs non convoqués — le Footbar est facultatif (capteur pas toujours
-    // dispo, club amateur) donc pas compté ici.
-    let rpeManquants = 0
+    // Séances récentes sans présences saisies (les joueurs répondent sur SportEasy, le
+    // responsable reporte ici) et RPE manquants : présents d'une séance, convoqués d'un
+    // match. Le Footbar est facultatif, donc pas compté.
+    let presencesAReporter = [], rpeManquants = 0
     const eventIdsRecents = (eventsRecents || []).map(e => e.id)
     if (eventIdsRecents.length > 0) {
-      const [{ data: rpesFaits }, { data: recentsFull }, { data: convocsRecentes }] = await Promise.all([
-        supabase.from('rpe').select('joueur_id, evenement_id').in('evenement_id', eventIdsRecents),
-        supabase.from('evenements').select('id,type').in('id', eventIdsRecents),
-        supabase.from('convocations').select('joueur_id, evenement_id').eq('convoque', true).in('evenement_id', eventIdsRecents),
+      const [{ data: rpesFaits }, { data: presRecentes }, { data: convocsRecentes }] = await Promise.all([
+        toutLire(() => supabase.from('rpe').select('joueur_id, evenement_id').in('evenement_id', eventIdsRecents)),
+        toutLire(() => supabase.from('presences').select('joueur_id, evenement_id, statut').in('evenement_id', eventIdsRecents)),
+        toutLire(() => supabase.from('convocations').select('joueur_id, evenement_id').eq('convoque', true).in('evenement_id', eventIdsRecents)),
       ])
-      const rpeSet = new Set((rpesFaits || []).map(r => `${r.joueur_id}-${r.evenement_id}`))
-      const matchIdsRecents = new Set((recentsFull || []).filter(e => e.type === 'match').map(e => e.id))
-      const convoqueSet = new Set((convocsRecentes || []).map(c => `${c.joueur_id}-${c.evenement_id}`))
-      for (const j of (joueursData || [])) {
-        if (joueursAbsentsBlessesSurEvenement.has(j.id)) continue
-        for (const evId of eventIdsRecents) {
-          if (matchIdsRecents.has(evId) && !convoqueSet.has(`${j.id}-${evId}`)) continue
-          if (!rpeSet.has(`${j.id}-${evId}`)) rpeManquants++
-        }
+      const parEvenement = lignes => {
+        const m = new Map(eventIdsRecents.map(id => [id, new Set()]))
+        for (const l of lignes || []) m.get(l.evenement_id)?.add(l.joueur_id)
+        return m
+      }
+      const presents = parEvenement((presRecentes || []).filter(p => p.statut === 'present' || p.statut === 'exterieur'))
+      const ctx = {
+        joueurs: joueursData, presents, convoques: parEvenement(convocsRecentes),
+        absents: parEvenement((presRecentes || []).filter(p => p.statut === 'absent' || p.statut === 'blesse')),
+      }
+      const rpeFaits = parEvenement(rpesFaits), saisies = parEvenement(presRecentes)
+      presencesAReporter = eventsRecents.filter(e => e.type === 'seance' && !saisies.get(e.id).size)
+      for (const ev of eventsRecents) {
+        if (ev.type !== 'match' && !presents.get(ev.id).size) continue // présences pas encore reportées
+        rpeManquants += attendus(ev, ctx).filter(j => !rpeFaits.get(ev.id).has(j.id)).length
       }
     }
 
@@ -364,7 +372,8 @@ export default function DashboardPage() {
       convocationsManquantes = eventsMatchs7j.filter(e => !idsAvecConvoc.has(e.id))
     }
 
-    setAujourdhui({ presencesAConfirmer, rpeManquants, convocationsManquantes })
+    if (perime()) return
+    setAujourdhui({ presencesAReporter, rpeManquants, convocationsManquantes })
     setLoading(false)
   }
 
@@ -373,26 +382,28 @@ export default function DashboardPage() {
     <div style={{ padding: 12 }}>
       <PageHeader title="Dashboard" />
 
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} />
+
       {loading ? <Spinner /> : (
         <>
           {/* AUJOURD'HUI / À FAIRE */}
           {(() => {
             const items = []
-            if (feuilleACompleter) items.push({
-              icon: ClipboardList, label: `Feuille de match — ${feuilleACompleter.event?.titre || ''}`,
-              sub: `${feuilleACompleter.faites}/${feuilleACompleter.total} étapes faites · ${feuilleACompleter.etapes.filter(e => e.obligatoire && !e.fait).map(e => e.label.toLowerCase()).join(', ')}`,
-              action: () => navigate(`/match/${feuilleACompleter.event.id}`), cat: 'purple'
-            })
-            aujourdhui.presencesAConfirmer.forEach(p => items.push({
-              icon: HelpCircle, label: `Présence à confirmer — ${p.event.titre}`,
-              sub: `${p.nb} joueur(s) sans réponse`, action: () => navigate('/calendrier'), cat: 'amber'
+            feuillesACompleter.forEach(f => items.push({
+              icon: ClipboardList, label: `Feuille de match — ${f.event?.titre || ''}${suffixeEquipe(f.event)}`,
+              sub: `${f.faites}/${f.total} étapes faites · ${f.etapes.filter(e => e.obligatoire && !e.fait).map(e => e.label.toLowerCase()).join(', ')}`,
+              action: () => navigate(`/match/${f.event.id}`), cat: 'purple'
+            }))
+            aujourdhui.presencesAReporter.forEach(ev => items.push({
+              icon: HelpCircle, label: `Présences à reporter — ${ev.titre}`,
+              sub: format(parseISO(ev.date_heure), 'EEE d MMM', { locale: fr }), action: () => navigate(`/presences/${ev.id}`), cat: 'amber'
             }))
             if (aujourdhui.rpeManquants > 0) items.push({
               icon: FileText, label: 'RPE à relancer',
               sub: `${aujourdhui.rpeManquants} formulaire(s) manquant(s)`, action: () => navigate('/rpe'), cat: 'rose'
             })
             aujourdhui.convocationsManquantes.forEach(ev => items.push({
-              icon: Send, label: `Convocation à envoyer — ${ev.titre}`,
+              icon: Send, label: `Convocation à envoyer — ${ev.titre}${suffixeEquipe(ev)}`,
               sub: format(parseISO(ev.date_heure), 'EEE d MMM', { locale: fr }),
               action: () => navigate(`/convocations/${ev.id}`), cat: 'blue'
             }))
@@ -460,7 +471,7 @@ export default function DashboardPage() {
             <div style={{ background: 'var(--gradient)', borderRadius: 12, padding: '10px 14px', marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <p style={{ fontSize: 11, color: 'rgba(255,255,255,.7)' }}>Prochain événement</p>
-                <p style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>{prochainEvent.titre}</p>
+                <p style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>{prochainEvent.titre}{suffixeEquipe(prochainEvent)}</p>
                 <p style={{ fontSize: 11, color: 'rgba(255,255,255,.7)' }}>
                   {format(parseISO(prochainEvent.date_heure), "EEE d MMM · HH'h'mm", { locale: fr })}
                 </p>

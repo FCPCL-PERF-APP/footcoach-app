@@ -1,6 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { pointsChampionnat } from '../lib/resultats'
 import { supabase } from '../lib/supabase'
+import { useEquipeVue } from '../hooks/useEquipeVue'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { matchDeLEquipe, joueurDansEquipe } from '../lib/groupes'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison } from '../lib/saison'
 import { Card, PageHeader, Spinner, BarChart } from '../components/UI'
@@ -28,12 +31,16 @@ function StatBox({ label, value, sub, color = 'var(--primary)', big = false }) {
 export default function BilanSaisonPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
+  const [equipe, setEquipe] = useEquipeVue()
+  const demande = useRef(0)
   const [bilan, setBilan] = useState(null)
   const [saisonYear, setSaisonYear] = useState(null)
 
-  useEffect(() => { loadBilan() }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recharge quand l'équipe change
+  useEffect(() => { loadBilan() }, [equipe])
 
   async function loadBilan() {
+    const n = ++demande.current
     setLoading(true)
     setLoadError(null)
     const { year, debut, fin } = bornesSaison()
@@ -49,30 +56,36 @@ export default function BilanSaisonPage() {
 
     const [
       { data: matchStatsRaw, error: e1 },
-      { data: rpeData, error: e2 },
-      { data: footData, error: e3 },
+      { data: rpeRaw, error: e2 },
+      { data: footRaw, error: e3 },
       { data: statsIndivRaw, error: e4 },
-      { data: presences, error: e5 },
+      { data: presencesRaw, error: e5 },
       { data: eventsRaw, error: e6 },
     ] = await Promise.all([
-      supabase.from('stats_collectives').select('*, evenements(titre,date_heure,match_type)').in('evenement_id', idsSaison).order('created_at', { ascending: true }),
-      toutLire(() => supabase.from('rpe').select('*, joueurs(nom,prenom)').in('evenement_id', idsSaison).order('created_at', { ascending: false })),
+      supabase.from('stats_collectives').select('*, evenements(titre,date_heure,match_type,equipe)').in('evenement_id', idsSaison).order('created_at', { ascending: true }),
+      toutLire(() => supabase.from('rpe').select('*, joueurs(nom,prenom,groupe)').in('evenement_id', idsSaison).order('created_at', { ascending: false })),
       // Jointure evenements(type) pour ne garder que le Footbar pris en match — sinon la
       // distance moyenne se retrouve diluée par les séances d'entraînement (même
       // filtre que DashboardPage.jsx/ClassementButeursPage.jsx).
-      toutLire(() => supabase.from('footbar').select('*, joueurs(nom,prenom), evenements(type)').in('evenement_id', idsSaison).order('created_at', { ascending: false })),
-      toutLire(() => supabase.from('stats_match').select('*, joueurs(nom,prenom), evenements(match_type)').in('evenement_id', idsSaison).order('created_at', { ascending: false })),
-      toutLire(() => supabase.from('presences').select('*, joueurs(nom,prenom)').in('evenement_id', idsSaison)),
+      toutLire(() => supabase.from('footbar').select('*, joueurs(nom,prenom), evenements(type,equipe)').in('evenement_id', idsSaison).order('created_at', { ascending: false })),
+      toutLire(() => supabase.from('stats_match').select('*, joueurs(nom,prenom), evenements(match_type,equipe)').in('evenement_id', idsSaison).order('created_at', { ascending: false })),
+      toutLire(() => supabase.from('presences').select('*, joueurs(nom,prenom,groupe)').in('evenement_id', idsSaison)),
       supabase.from('evenements').select('*').eq('type', 'match').gte('date_heure', debut).lte('date_heure', fin),
     ])
+    if (n !== demande.current) return
     const premiereErreur = e1 || e2 || e3 || e4 || e5 || e6
     if (premiereErreur) { setLoadError(premiereErreur.message); setLoading(false); return }
 
     // Ne garder que les matchs officiels (hors préparation), comme ClassementButeursPage/
     // DashboardStatsPage/BadgesJoueurPage
-    const matchStats = (matchStatsRaw || []).filter(s => s.evenements?.match_type !== 'preparation')
-    const statsIndiv = (statsIndivRaw || []).filter(s => s.evenements?.match_type !== 'preparation')
-    const events = (eventsRaw || []).filter(e => e.match_type !== 'preparation')
+    // Matchs : ceux de l'équipe choisie ; RPE et présences : ses joueurs habituels.
+    const officiel = ev => ev?.match_type !== 'preparation' && matchDeLEquipe(ev, equipe)
+    const matchStats = (matchStatsRaw || []).filter(s => officiel(s.evenements))
+    const statsIndiv = (statsIndivRaw || []).filter(s => officiel(s.evenements))
+    const events = (eventsRaw || []).filter(officiel)
+    const footData = (footRaw || []).filter(f => matchDeLEquipe(f.evenements, equipe))
+    const rpeData = (rpeRaw || []).filter(r => joueurDansEquipe(r.joueurs, equipe))
+    const presences = (presencesRaw || []).filter(p => joueurDansEquipe(p.joueurs, equipe))
 
     // ===== BILAN MATCHS =====
     const victoires = (matchStats || []).filter(s => s.buts_marques > s.buts_encaisses).length
@@ -165,6 +178,8 @@ export default function BilanSaisonPage() {
   return (
     <div style={{ padding: 12 }}>
       <PageHeader title={<span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Trophy size={18} /> Bilan de saison</span>} />
+
+      <FiltreGroupe valeur={equipe} onChange={setEquipe} />
 
       {/* Résultats globaux */}
       <div style={{ background: 'var(--gradient)', borderRadius: 16, padding: '16px 14px', marginBottom: 14 }}>

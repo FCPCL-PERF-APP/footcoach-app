@@ -6,10 +6,11 @@ import { Card, Spinner, ListRow } from '../components/UI'
 import { THEME, CAT_COLORS } from '../theme'
 import { subDays } from 'date-fns'
 import {
-  HelpCircle, FileText, AlertTriangle, Heart, Radio, CheckCircle2, Bandage, ArrowRight, Trophy, User
+  FileText, AlertTriangle, Heart, Radio, CheckCircle2, Bandage, ArrowRight, Trophy, User
 } from 'lucide-react'
 import MaSemaineCard from '../components/MaSemaineCard'
 import MatchDuMoment from '../components/MatchDuMoment'
+import { groupeHabituel } from '../lib/groupes'
 import { ficheACompleter } from '../lib/ficheJoueur'
 
 export default function DashboardJoueurPage() {
@@ -22,7 +23,6 @@ export default function DashboardJoueurPage() {
   const [nbRpeAFaire, setNbRpeAFaire] = useState(0)
   const [fiche, setFiche] = useState({ total: 0, sections: [] })
   const [nbFootAFaire, setNbFootAFaire] = useState(0)
-  const [nbPresenceAConfirmer, setNbPresenceAConfirmer] = useState(0)
 
   const joueurId = profile?.id
 
@@ -40,9 +40,6 @@ export default function DashboardJoueurPage() {
       { data: evs },
       { data: rpesFaits },
       { data: footFaits },
-      { data: eventsProchesJoueur },
-      { data: presReponses },
-      { data: convocsJoueur },
       { data: convocsAll },
       { data: objectifs, error: errObjectifs },
       { data: pesees },
@@ -58,11 +55,6 @@ export default function DashboardJoueurPage() {
         .order('date_heure', { ascending: false }),
       supabase.from('rpe').select('evenement_id').eq('joueur_id', joueurId),
       supabase.from('footbar').select('evenement_id').eq('joueur_id', joueurId),
-      supabase.from('evenements').select('id,type')
-        .gte('date_heure', new Date().toISOString())
-        .lte('date_heure', new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()),
-      supabase.from('presences').select('evenement_id').eq('joueur_id', joueurId),
-      supabase.from('convocations').select('evenement_id').eq('joueur_id', joueurId).eq('convoque', true),
       supabase.from('convocations').select('evenement_id, convoque').eq('joueur_id', joueurId),
       supabase.from('objectifs_joueur').select('*').eq('joueur_id', joueurId).maybeSingle(),
       supabase.from('suivi_poids').select('id').eq('joueur_id', joueurId).limit(1),
@@ -103,13 +95,6 @@ export default function DashboardJoueurPage() {
     // manquée ne doit pas non plus compter comme Footbar "à compléter".
     setNbFootAFaire((evs || []).filter(e => estEligibleRpe(e) && !footIds.has(e.id)).length)
 
-    // Présence à confirmer : événements proches concernés (séances + matchs où convoqué)
-    // et pour lesquels aucune réponse n'a encore été enregistrée.
-    const presRepondues = new Set((presReponses || []).map(p => p.evenement_id))
-    const convoqueIds = new Set((convocsJoueur || []).map(c => c.evenement_id))
-    const eventsConcernes = (eventsProchesJoueur || []).filter(e => e.type !== 'match' || convoqueIds.has(e.id))
-    setNbPresenceAConfirmer(eventsConcernes.filter(e => !presRepondues.has(e.id)).length)
-
     setLoading(false)
   }
 
@@ -134,7 +119,7 @@ export default function DashboardJoueurPage() {
           <div>
             <p style={{ fontSize: 17, fontWeight: 800, color: '#fff' }}>{joueur?.nom} {joueur?.prenom}</p>
             <p style={{ fontSize: 12, color: 'rgba(255,255,255,.75)' }}>
-              {joueur?.poste || '—'} {joueur?.numero ? `· N°${joueur.numero}` : ''} {joueur?.groupe ? `· Pôle ${joueur.groupe}` : ''}
+              {joueur?.poste || '—'} {joueur?.numero ? `· N°${joueur.numero}` : ''} {joueur?.groupe ? `· Groupe ${joueur.groupe}` : ''}
             </p>
             {blessureActive && (
               <div style={{ marginTop: 4, background: 'rgba(193,59,59,.3)', borderRadius: 6, padding: '2px 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -146,16 +131,11 @@ export default function DashboardJoueurPage() {
       </div>
 
       {/* ALERTES */}
-      {(nbPresenceAConfirmer > 0 || eventsAFaire.length > 0 || fiche.total > 0 || blessureActive) && (
+      {(eventsAFaire.length > 0 || fiche.total > 0 || blessureActive) && (
         <Card style={{ marginBottom: 14, background: 'var(--warning-bg)', border: '0.5px solid #F5C4B3' }}>
           <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--warning)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}>
             <AlertTriangle size={13} /> À faire
           </p>
-          {nbPresenceAConfirmer > 0 && (
-            <ListRow icon={HelpCircle} label={`${nbPresenceAConfirmer} présence(s) à confirmer`}
-              iconColor={CAT_COLORS.amber.color} iconBg={CAT_COLORS.amber.bg}
-              onClick={() => navigate('/calendrier')} last={!(eventsAFaire.length > 0 || fiche.total > 0 || blessureActive)} />
-          )}
           {eventsAFaire.length > 0 && (
             <ListRow icon={FileText} label={`${eventsAFaire.length} RPE à remplir`}
               iconColor={CAT_COLORS.rose.color} iconBg={CAT_COLORS.rose.bg}
@@ -175,7 +155,7 @@ export default function DashboardJoueurPage() {
       )}
 
       {/* Match proche : suivi live à tenir, direct, compo et causerie publiées */}
-      <MatchDuMoment joueurId={joueurId} />
+      <MatchDuMoment joueurId={joueurId} equipe={groupeHabituel(profile)} />
 
       {/* MA SEMAINE — bilan 7 jours + mot du coach */}
       <MaSemaineCard joueurId={joueurId} />

@@ -47,11 +47,13 @@ export default function BadgesJoueurPage() {
       { data: statsMatch },
       { data: rpe },
       { data: pastEvents },
+      { data: convocs },
     ] = await Promise.all([
       supabase.from('presences').select('evenement_id, statut, evenements(type,date_heure)').eq('joueur_id', joueurId),
       supabase.from('stats_match').select('buts, passes_decisives, titulaire, evenements(match_type)').eq('joueur_id', joueurId),
       supabase.from('rpe').select('evenement_id, created_at').eq('joueur_id', joueurId).order('created_at', { ascending: false }),
-      supabase.from('evenements').select('id').lte('date_heure', new Date().toISOString()).order('date_heure', { ascending: true }),
+      supabase.from('evenements').select('id, type').lte('date_heure', new Date().toISOString()).order('date_heure', { ascending: true }),
+      supabase.from('convocations').select('evenement_id').eq('joueur_id', joueurId).eq('convoque', true),
     ])
 
     // Calcul série présences — un joueur peut déclarer sa disponibilité pour un
@@ -84,9 +86,12 @@ export default function BadgesJoueurPage() {
     const presByEvent = {}
     for (const p of (presences || [])) if (p.evenement_id) presByEvent[p.evenement_id] = p.statut
     const rpeEventIds = new Set((rpe || []).map(r => r.evenement_id))
+    // Un match où il n'était pas convoqué (autre équipe comprise) ne casse pas sa série.
+    const convoque = new Set((convocs || []).map(c => c.evenement_id))
     let serieRpe = 0, maxSerieRpe = 0
     for (const ev of (pastEvents || [])) {
       if (presByEvent[ev.id] === 'absent' || presByEvent[ev.id] === 'blesse') continue
+      if (ev.type === 'match' && !convoque.has(ev.id) && !rpeEventIds.has(ev.id)) continue
       if (rpeEventIds.has(ev.id)) { serieRpe++; maxSerieRpe = Math.max(maxSerieRpe, serieRpe) }
       else serieRpe = 0
     }

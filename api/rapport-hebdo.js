@@ -57,12 +57,12 @@ export default async function handler(req, res) {
       .select('joueur_id, zone')
       .is('date_retour_effective', null)
 
-    // Joueurs sans RPE cette semaine — limité aux joueurs réellement invités (auth_id
-    // renseigné), sinon un joueur jamais invité à l'appli (donc qui ne peut matériellement
-    // pas remplir de RPE) gonflait artificiellement ce compteur en permanence.
-    const { data: joueurs } = await supabase.from('joueurs').select('id, nom').not('auth_id', 'is', null)
+    // Joueurs sans RPE cette semaine — parmi les joueurs invités à l'appli et présents à au
+    // moins une séance ou un match : les autres n'avaient rien à remplir.
+    const { data: joueurs } = await supabase.from('joueurs').select('id').eq('archive', false).not('auth_id', 'is', null)
+    const venus = new Set(presData.filter(p => p.statut === 'present' || p.statut === 'exterieur').map(p => p.joueur_id))
     const joueursAvecRpe = new Set((rpeData || []).map(r => r.joueur_id))
-    const sansRpe = (joueurs || []).filter(j => !joueursAvecRpe.has(j.id)).length
+    const sansRpe = (joueurs || []).filter(j => venus.has(j.id) && !joueursAvecRpe.has(j.id)).length
 
     // Construit le message
     let body = `📊 Semaine écoulée :\n`

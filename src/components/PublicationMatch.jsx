@@ -1,3 +1,4 @@
+import OptionsJoueurs from './OptionsJoueurs'
 import { useState } from 'react'
 import { Eye, EyeOff, Radio, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -77,7 +78,7 @@ export function OperateursLive({ evenementId, joueurs, operateurs, onChange }) {
       <select value="" onChange={e => e.target.value && modifier(e.target.value, true)} aria-label="Désigner un joueur"
         style={{ width: '100%', padding: '9px 10px', border: '0.5px solid var(--border)', borderRadius: 10, fontSize: 13, background: 'var(--bg-card)', color: 'var(--text-primary)' }}>
         <option value="">Désigner un joueur…</option>
-        {joueurs.filter(j => !operateurs.has(j.id)).map(j => <option key={j.id} value={j.id}>{j.nom} {j.prenom}</option>)}
+        <OptionsJoueurs joueurs={joueurs.filter(j => !operateurs.has(j.id))} />
       </select>
     </Card>
   )
