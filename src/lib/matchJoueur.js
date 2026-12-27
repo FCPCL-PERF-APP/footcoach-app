@@ -2,7 +2,8 @@
 import { supabase } from './supabase'
 
 // Libellé du bouton vers la page match ; null s'il n'y a rien à voir.
-export function libelleMatch({ statut, publie, operateur } = {}) {
+export function libelleMatch(etat) {
+  const { statut, publie, operateur } = etat || {} // null tant que rien n'est ouvert
   if (operateur && statut !== 'termine') return 'Tenir le suivi live'
   if (statut && statut !== 'termine') return 'Suivre en direct'
   if (publie) return 'Compo et causerie'

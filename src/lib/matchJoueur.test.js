@@ -9,5 +9,6 @@ describe('libelleMatch', () => {
     expect(libelleMatch({ operateur: true, statut: 'termine', publie: true })).toBe('Compo et causerie')
     expect(libelleMatch({ statut: 'termine' })).toBe('Revoir le déroulé du match')
     expect(libelleMatch(undefined)).toBeNull()
+    expect(libelleMatch(null)).toBeNull()
   })
 })
