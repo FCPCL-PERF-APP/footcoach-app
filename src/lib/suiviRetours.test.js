@@ -17,6 +17,11 @@ describe('suivi des retours', () => {
     expect(attendus(match, ctx).map(j => j.id)).toEqual(['a', 'b'])
     expect(attendus(seance, ctx).map(j => j.id)).toEqual(['a', 'b'])
   })
+  it('séance avec présences saisies : seuls les présents sont attendus', () => {
+    const c = { ...ctx, presents: new Map([['s1', new Set(['b'])], ['m1', new Set(['c'])]]) }
+    expect(attendus(seance, c).map(j => j.id)).toEqual(['b'])
+    expect(attendus(match, c).map(j => j.id)).toEqual(['a', 'b'])
+  })
   it('bilan par événement et clôture quand le suivant a commencé', () => {
     const b = bilansRetours([seance, match], ctx, faits, new Date('2026-11-20T12:00:00Z'))
     expect(b[0]).toMatchObject({ attendus: 2, rpe: 1, foot: 0, clos: false })

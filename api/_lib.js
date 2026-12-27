@@ -37,6 +37,17 @@ export async function requireCoach(req, supabase) {
   return (staffRow?.role === 'coach' || staffRow?.role === 'admin') ? user : null
 }
 
+// Joueurs dont on attend le RPE sur un événement passé : les convoqués d'un match, les
+// présents d'une séance (saisis par le responsable ou déclarés). Sans présence saisie,
+// personne n'est relancé.
+export async function idsAttendusRpe(supabase, ev) {
+  const { data: pres } = await supabase.from('presences').select('joueur_id, statut').eq('evenement_id', ev.id)
+  if (ev.type !== 'match') return new Set((pres || []).filter(p => p.statut === 'present' || p.statut === 'exterieur').map(p => p.joueur_id))
+  const indispo = new Set((pres || []).filter(p => p.statut === 'absent' || p.statut === 'blesse').map(p => p.joueur_id))
+  const { data: convocs } = await supabase.from('convocations').select('joueur_id').eq('evenement_id', ev.id).eq('convoque', true)
+  return new Set((convocs || []).map(c => c.joueur_id).filter(id => !indispo.has(id)))
+}
+
 export async function sendPushToSubscriptions(webpush, supabase, authIds, payload) {
   if (!authIds?.length) return { sent: 0 }
   const { data: subs } = await supabase

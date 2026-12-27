@@ -167,7 +167,7 @@ export default function JoueursPage() {
               color: filterGroupe === g ? CAT_COLORS.amber.color : 'var(--text-secondary)',
               fontWeight: filterGroupe === g ? 600 : 400,
               display: 'inline-flex', alignItems: 'center', gap: 4
-            }}>{g === 'tous' ? <><Tag size={11} /> Tous les groupes</> : `Pôle ${g}`}</button>
+            }}>{g === 'tous' ? <><Tag size={11} /> Tous les groupes</> : `Groupe ${g}`}</button>
           ))}
         </div>
       )}
@@ -257,7 +257,7 @@ export default function JoueursPage() {
                       )}
                     </p>
                     <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {j.poste || '—'}{j.numero ? ` · N°${j.numero}` : ''}{j.groupe ? ` · Pôle ${j.groupe}` : ''}
+                      {j.poste || '—'}{j.numero ? ` · N°${j.numero}` : ''}{j.groupe ? ` · Groupe ${j.groupe}` : ''}
                     </p>
                   </div>
                 </div>

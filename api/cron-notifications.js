@@ -1,10 +1,10 @@
 import webpush from 'web-push'
-import { adminClient, sendPushToSubscriptions, captureError } from './_lib.js'
+import { adminClient, idsAttendusRpe, sendPushToSubscriptions, captureError } from './_lib.js'
 
 const supabase = adminClient()
 
 // Joueurs concernés par un événement : tous pour une séance, seulement les convoqués
-// pour un match. Partagé entre le rappel J-1/J-2 et le rappel de présence non confirmée.
+// pour un match (rappel J-1/J-2).
 async function getCandidats(ev, tousJoueurs) {
   if (ev.type === 'seance') return tousJoueurs
   const { data: convocs } = await supabase.from('convocations').select('joueur_id')
@@ -43,7 +43,7 @@ export default async function handler(req, res) {
       .gte('date_heure', `${dans1j}T00:00:00`)
       .lte('date_heure', `${dans2j}T23:59:59`)
 
-    const { data: tousJoueurs } = await supabase.from('joueurs').select('id, auth_id, prenom').not('auth_id', 'is', null)
+    const { data: tousJoueurs } = await supabase.from('joueurs').select('id, auth_id, prenom').eq('archive', false).not('auth_id', 'is', null)
     const { data: staffRows } = await supabase.from('staff').select('auth_id').not('auth_id', 'is', null)
     const staffIds = (staffRows || []).map(s => s.auth_id)
 
@@ -66,20 +66,22 @@ export default async function handler(req, res) {
 
     // 2. Rappel RPE — joueurs avec événements sans RPE dans les 3 derniers jours
     const il3j = new Date(now.getTime() - 3*24*60*60*1000).toISOString()
-    const { data: eventsRecents } = await supabase.from('evenements').select('id')
+    const { data: eventsRecents } = await supabase.from('evenements').select('id, type')
       .lte('date_heure', now.toISOString())
       .gte('date_heure', il3j)
 
     if (eventsRecents?.length) {
       const eventIds = eventsRecents.map(e => e.id)
-      const { data: joueurs } = await supabase.from('joueurs').select('id, auth_id, prenom').not('auth_id', 'is', null)
+      const attendus = new Map()
+      for (const e of eventsRecents) attendus.set(e.id, await idsAttendusRpe(supabase, e))
+      const { data: joueurs } = await supabase.from('joueurs').select('id, auth_id, prenom').eq('archive', false).not('auth_id', 'is', null)
 
       for (const joueur of (joueurs || [])) {
         const { data: rpes } = await supabase.from('rpe').select('evenement_id')
           .eq('joueur_id', joueur.id).in('evenement_id', eventIds)
 
         const rpeIds = new Set((rpes || []).map(r => r.evenement_id))
-        const manquants = eventIds.filter(id => !rpeIds.has(id)).length
+        const manquants = eventIds.filter(id => attendus.get(id).has(joueur.id) && !rpeIds.has(id)).length
 
         if (manquants > 0) {
           const r = await sendPushToSubscriptions(webpush, supabase, [joueur.auth_id], {
@@ -96,27 +98,8 @@ export default async function handler(req, res) {
       // relance automatique dédiée, contrairement au RPE ci-dessus.
     }
 
-    // 4. Rappel présence non confirmée — événements des 2 prochains jours (même fenêtre que la section 1)
-    if (events?.length) {
-      for (const ev of events) {
-        const candidats = await getCandidats(ev, tousJoueurs || [])
-
-        const { data: pres } = await supabase.from('presences').select('joueur_id').eq('evenement_id', ev.id)
-        const reponduIds = new Set((pres || []).map(p => p.joueur_id))
-        const sansReponse = candidats.filter(j => !reponduIds.has(j.id))
-
-        for (const joueur of sansReponse) {
-          const r = await sendPushToSubscriptions(webpush, supabase, [joueur.auth_id], {
-            title: `❓ Confirme ta présence`,
-            body: `${joueur.prenom}, le coach attend ta réponse pour ${ev.titre} !`,
-            url: '/calendrier',
-            icon: '/icons/logo.jpg',
-            tag: 'presence-rappel'
-          })
-          sent += r.sent
-        }
-      }
-    }
+    // Plus de rappel « Confirme ta présence » : les joueurs répondent sur SportEasy et le
+    // responsable reporte les présences ici.
 
     res.status(200).json({ success: true, sent })
   } catch (err) {

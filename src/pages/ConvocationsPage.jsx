@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { groupeHabituel, suffixeEquipe } from '../lib/groupes'
+import FiltreGroupe from '../components/FiltreGroupe'
 import { supabase, authHeaders } from '../lib/supabase'
 import { upsertOrQueue, flushQueue, getQueueCount } from '../lib/offlineQueue'
 import { Card, PageHeader, Button, Spinner, Avatar } from '../components/UI'
@@ -38,6 +40,7 @@ export default function ConvocationsPage() {
   const [dispos, setDispos] = useState({})
   const [sentOffline, setSentOffline] = useState(false)
   const [queueCount, setQueueCount] = useState(0)
+  const [groupe, setGroupe] = useState('tous') // groupe habituel affiché
 
   // Ignore une réponse devenue obsolète si le coach navigue vers un autre événement
   // avant qu'elle ne revienne.
@@ -80,7 +83,8 @@ export default function ConvocationsPage() {
     // Les joueurs disponibles remontent en tête de liste pour faciliter la sélection
     const sorted = [...(jrs || [])].sort((a, b) => {
       const rank = s => s === 'present' ? 0 : s === 'blesse' ? 2 : s === 'absent' ? 3 : 1
-      return rank(dispoMap[a.id]) - rank(dispoMap[b.id])
+      const autre = j => (groupeHabituel(j) === (ev?.equipe || 'A') ? 0 : 1)
+      return rank(dispoMap[a.id]) - rank(dispoMap[b.id]) || autre(a) - autre(b)
     })
     setJoueurs(sorted)
     const convocSet = new Set((convocs || []).filter(c => c.convoque).map(c => c.joueur_id))
@@ -196,7 +200,7 @@ export default function ConvocationsPage() {
         <button onClick={() => navigate('/calendrier')} style={{ border: 'none', background: 'none', cursor: 'pointer', display: 'flex' }}><ArrowLeft size={20} color={'var(--primary)'} /></button>
         <div>
           <p style={{ fontSize: 16, fontWeight: 700 }}>Convocations</p>
-          <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{event?.titre} · {dateStr}</p>
+          <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{event?.titre}{suffixeEquipe(event)} · {dateStr}</p>
         </div>
       </div>
 
@@ -280,7 +284,8 @@ export default function ConvocationsPage() {
               </p>
             </div>
 
-            {joueurs.map((j, i) => {
+            <FiltreGroupe valeur={groupe} onChange={setGroupe} />
+            {joueurs.filter(j => groupe === 'tous' || groupeHabituel(j) === groupe).map((j, i) => {
               const col = AVATAR_COLORS[i % AVATAR_COLORS.length]
               const initials = `${j.nom?.[0] || ''}${j.prenom?.[0] || ''}`
               const isSelected = selected.has(j.id)
@@ -296,7 +301,7 @@ export default function ConvocationsPage() {
                     <div>
                       <p style={{ fontSize: 13, fontWeight: 500 }}>{j.nom} {j.prenom}</p>
                       <p style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                        {j.poste} {j.numero ? `· N°${j.numero}` : ''}
+                        {groupeHabituel(j)} · {j.poste} {j.numero ? `· N°${j.numero}` : ''}
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: d.color, background: d.bg, borderRadius: 6, padding: '1px 5px', fontWeight: 600, marginLeft: 2 }}>
                           <d.icon size={9} /> {d.label}
                         </span>

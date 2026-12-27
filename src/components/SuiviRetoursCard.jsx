@@ -53,7 +53,7 @@ export default function SuiviRetoursCard({ compact = false }) {
       if (!ids.length) { if (actif) setDonnees({ bilans: [], assid: [] }); return }
       const [conv, pres, rpe, foot] = await Promise.all([
         toutLire(() => supabase.from('convocations').select('joueur_id, evenement_id').eq('convoque', true).in('evenement_id', ids)),
-        toutLire(() => supabase.from('presences').select('joueur_id, evenement_id, statut').in('statut', ['absent', 'blesse']).in('evenement_id', ids)),
+        toutLire(() => supabase.from('presences').select('joueur_id, evenement_id, statut').in('statut', ['absent', 'blesse', 'present', 'exterieur']).in('evenement_id', ids)),
         toutLire(() => supabase.from('rpe').select('joueur_id, evenement_id').in('evenement_id', ids)),
         toutLire(() => supabase.from('footbar').select('joueur_id, evenement_id').in('evenement_id', ids)),
       ])
@@ -62,7 +62,7 @@ export default function SuiviRetoursCard({ compact = false }) {
         for (const r of rows || []) { if (!m.has(r.evenement_id)) m.set(r.evenement_id, new Set()); m.get(r.evenement_id).add(r.joueur_id) }
         return m
       }
-      const ctx = { joueurs: joueurs || [], convoques: grouper(conv.data), absents: grouper(pres.data), prochain: prochains?.[0]?.date_heure || null }
+      const ctx = { joueurs: joueurs || [], convoques: grouper(conv.data), absents: grouper((pres.data || []).filter(p => p.statut === 'absent' || p.statut === 'blesse')), presents: grouper((pres.data || []).filter(p => p.statut === 'present' || p.statut === 'exterieur')), prochain: prochains?.[0]?.date_heure || null }
       const bilans = bilansRetours(evs, ctx, { rpe: grouper(rpe.data), foot: grouper(foot.data) }, maintenant)
       if (actif) setDonnees({ bilans, assid: assiduite(bilans, joueurs || []) })
     }
@@ -169,7 +169,7 @@ export default function SuiviRetoursCard({ compact = false }) {
           </button>
           {voirTout && (
             <>
-              <p style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6 }}>Retours remplis / événements où le joueur était attendu (convoqué en match, hors absent/blessé). Du moins assidu au plus assidu.</p>
+              <p style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6 }}>Retours remplis / événements où le joueur était attendu (convoqué en match, présent à la séance). Du moins assidu au plus assidu.</p>
               {assid.map(s => (
                 <div key={s.joueur.id} onClick={() => navigate(`/joueurs/${s.joueur.id}`)} style={{ display: 'grid', gridTemplateColumns: '1fr 74px 74px', gap: 6, alignItems: 'center', padding: '5px 0', borderBottom: '0.5px solid var(--bg-secondary)', fontSize: 12, cursor: 'pointer' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.joueur.prenom} {s.joueur.nom}</span>

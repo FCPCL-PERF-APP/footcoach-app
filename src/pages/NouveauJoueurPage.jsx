@@ -151,8 +151,8 @@ export default function NouveauJoueurPage() {
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <Input label="Numéro" type="number" value={f('numero')} onChange={s('numero')} placeholder="10" />
-          <Select label="Pôle / Groupe" value={f('groupe')} onChange={s('groupe')}
-            options={['A','B','C','D','E']} />
+          <Select label="Groupe habituel" value={f('groupe')} onChange={s('groupe')}
+            options={['A','B','C','D']} />
         </div>
         <Input label="Poste" value={f('poste')} onChange={s('poste')} placeholder="Milieu défensif" />
       </Card>

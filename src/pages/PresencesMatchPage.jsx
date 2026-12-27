@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase, authHeaders } from '../lib/supabase'
 import { Card, Button, Spinner, Avatar } from '../components/UI'
+import FiltreGroupe from '../components/FiltreGroupe'
+import { GROUPES_SENIORS, groupeHabituel, groupeSurEvenement } from '../lib/groupes'
 import { THEME } from '../theme'
 import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
@@ -32,6 +34,35 @@ const FORMES = {
   fatigue: { color: 'var(--danger)', label: 'Fatigué' },
 }
 
+// Pointage rapide d'une séance : une ligne par joueur, un seul geste (A, B, C, D = présent).
+function LigneSeance({ joueur: j, statut, groupe, motif, forme, onChoix, onMotif }) {
+  const bouton = (actif, st, contenu, titre, action, flex = 1) => (
+    <button key={titre} onClick={action} aria-label={`${titre} — ${j.nom} ${j.prenom}`} aria-pressed={actif} style={{
+      flex, minWidth: 0, height: 36, borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: actif ? 700 : 500, padding: 0,
+      border: `1.5px solid ${actif ? st.border : 'var(--border)'}`, background: actif ? st.bg : 'transparent',
+      color: actif ? st.color : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+    }}>{contenu}</button>
+  )
+  return (
+    <div style={{ padding: '8px 0', borderBottom: '0.5px solid var(--bg-secondary)' }}>
+      <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 5, display: 'flex', alignItems: 'center', gap: 6 }}>
+        {j.nom} {j.prenom}
+        <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-muted)' }}>{groupeHabituel(j)}{j.poste ? ` · ${j.poste}` : ''}</span>
+        {forme && <span style={{ fontSize: 10, fontWeight: 400, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Circle size={7} fill={forme.color} color={forme.color} /> {forme.label}</span>}
+      </p>
+      <div style={{ display: 'flex', gap: 5 }}>
+        {GROUPES_SENIORS.map(g => bouton(groupe === g, STATUTS.present, g, `Présent groupe ${g}`, () => onChoix('present', g)))}
+        <span style={{ width: 4 }} />
+        {['exterieur', 'absent', 'blesse'].map(k => bouton(statut === k, STATUTS[k], { exterieur: 'Ext.', absent: 'Abs.', blesse: 'Bl.' }[k], STATUTS[k].label, () => onChoix(k), 1.1))}
+      </div>
+      {statut === 'absent' && (
+        <input value={motif} onChange={e => onMotif(e.target.value)} placeholder="Motif (optionnel)"
+          style={{ width: '100%', marginTop: 6, padding: '6px 10px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 11, outline: 'none', boxSizing: 'border-box', background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+      )}
+    </div>
+  )
+}
+
 export default function PresencesMatchPage() {
   const { id: eventId } = useParams()
   const navigate = useNavigate()
@@ -44,6 +75,8 @@ export default function PresencesMatchPage() {
   const [saved, setSaved] = useState(false)
   const [filterStatut, setFilterStatut] = useState('tous')
   const [search, setSearch] = useState('')
+  const [groupe, setGroupe] = useState('tous')
+  const estSeance = event?.type === 'seance'
   const [relanceState, setRelanceState] = useState(null)
 
   // Ignore une réponse devenue obsolète si le coach navigue vers un autre événement
@@ -59,14 +92,14 @@ export default function PresencesMatchPage() {
       supabase.from('evenements').select('*').eq('id', eventId).single(),
       supabase.from('convocations').select('*, joueurs(*)').eq('evenement_id', eventId).eq('convoque', true),
       supabase.from('presences').select('*').eq('evenement_id', eventId),
-      supabase.from('joueurs').select('id, nom, prenom, poste, numero, photo_url').eq('archive', false).order('nom'),
+      supabase.from('joueurs').select('id, nom, prenom, poste, numero, photo_url, groupe').eq('archive', false).order('nom'),
       supabase.from('forme_joueur').select('joueur_id, forme').eq('evenement_id', eventId),
     ])
     if (eventIdRef.current !== eventId) return
 
     setEvent(ev)
     const presMap = {}
-    for (const p of (pres || [])) presMap[p.joueur_id] = { statut: p.statut, motif: p.motif || '' }
+    for (const p of (pres || [])) presMap[p.joueur_id] = { statut: p.statut, motif: p.motif || '', groupe: p.groupe || null }
     const formeMap = {}
     for (const f of (forme || [])) formeMap[f.joueur_id] = f.forme
     setFormes(formeMap)
@@ -100,6 +133,20 @@ export default function PresencesMatchPage() {
     setPresences(p => ({ ...p, [joueurId]: { statut, motif: statut === 'absent' ? (p[joueurId]?.motif || '') : '' } }))
   }
 
+  // Séance : toucher A/B/C/D note le joueur présent dans ce groupe ; retoucher le choix
+  // actif l'annule (retour à « Inconnu »).
+  function choisir(joueurId, statut, groupeJour = null) {
+    setPresences(p => {
+      const actuel = p[joueurId] || {}
+      const deja = actuel.statut === statut && (statut !== 'present' || actuel.groupe === groupeJour)
+      return { ...p, [joueurId]: deja ? { statut: 'inconnu', motif: '', groupe: null } : { statut, motif: '', groupe: groupeJour } }
+    })
+  }
+
+  function presentsParDefaut(ids) {
+    setPresences(p => ({ ...p, ...Object.fromEntries(ids.map(({ id, groupe: g }) => [id, { statut: 'present', motif: '', groupe: g }])) }))
+  }
+
   function setMotif(joueurId, motif) {
     setPresences(p => ({ ...p, [joueurId]: { ...p[joueurId], motif } }))
   }
@@ -109,8 +156,9 @@ export default function PresencesMatchPage() {
     // Upsert (une ligne par joueur, clé evenement_id+joueur_id) plutôt qu'un
     // delete()+insert() — cf. supabase-offline-upsert-motif.sql pour la contrainte
     // d'unicité qui rend ça possible.
-    const rows = Object.entries(presences).map(([joueur_id, { statut, motif }]) => ({
-      evenement_id: eventId, joueur_id, statut, motif: statut === 'absent' && motif ? motif : null
+    const rows = Object.entries(presences).map(([joueur_id, { statut, motif, groupe: g }]) => ({
+      evenement_id: eventId, joueur_id, statut, motif: statut === 'absent' && motif ? motif : null,
+      ...(estSeance ? { groupe: statut === 'present' ? g || null : null } : {}),
     }))
     if (rows.length > 0) {
       const { error } = await supabase.from('presences').upsert(rows, { onConflict: 'evenement_id,joueur_id' })
@@ -125,6 +173,11 @@ export default function PresencesMatchPage() {
     setTimeout(() => setSaved(false), 2000)
   }
 
+  // Groupe du jour d'un présent, sinon son groupe habituel.
+  const groupeDe = j => groupeSurEvenement({ type: 'seance' }, j, presences[j.id]?.groupe)
+  // Le filtre porte sur le groupe habituel : une ligne ne disparaît pas quand on change son groupe du jour.
+  const compteGroupes = convocations.reduce((c, { joueurs: j }) => { const g = groupeHabituel(j); return { ...c, [g]: (c[g] || 0) + 1 } }, { tous: convocations.length })
+  const presentsDuJour = GROUPES_SENIORS.map(g => [g, convocations.filter(({ joueurs: j }) => presences[j.id]?.statut === 'present' && groupeDe(j) === g).length])
   const statuts = Object.values(presences).map(p => p.statut)
   const nbPresents    = statuts.filter(s => s === 'present').length
   const nbExterieurs  = statuts.filter(s => s === 'exterieur').length
@@ -137,8 +190,9 @@ export default function PresencesMatchPage() {
     if (!j) return false
     const matchSearch = !search || `${j.nom} ${j.prenom}`.toLowerCase().includes(search.toLowerCase())
     const matchStatut = filterStatut === 'tous' || presences[j.id]?.statut === filterStatut
-    return matchSearch && matchStatut
+    return matchSearch && matchStatut && (groupe === 'tous' || groupeHabituel(j) === groupe)
   })
+  const aPointer = estSeance ? filteredConvocations.map(c => c.joueurs).filter(j => (presences[j.id]?.statut || 'inconnu') === 'inconnu') : []
 
   async function relancerIndecis() {
     const indecis = convocations.filter(c => c.joueurs && presences[c.joueurs.id]?.statut === 'inconnu')
@@ -233,15 +287,29 @@ export default function PresencesMatchPage() {
         </button>
       )}
 
+      {estSeance && (
+        <>
+          <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10, textAlign: 'center' }}>
+            Présents à cette séance : {presentsDuJour.map(([g, n], i) => <span key={g}>{i > 0 && ' · '}<b style={{ color: 'var(--text-primary)' }}>{g}</b> {n}</span>)}
+          </p>
+          <FiltreGroupe valeur={groupe} onChange={setGroupe} compte={compteGroupes} />
+        </>
+      )}
+      {aPointer.length > 0 && filterStatut !== 'present' && (
+        <button onClick={() => presentsParDefaut(aPointer.map(j => ({ id: j.id, groupe: groupeDe(j) })))} style={{ width: '100%', marginBottom: 12, padding: 10, background: 'var(--success-bg)', color: 'var(--success)', border: '1px solid var(--success)', borderRadius: 10, fontSize: 12, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+          <CheckCircle2 size={13} /> Marquer présents les {aPointer.length} joueurs {groupe === 'tous' ? 'non renseignés' : `${groupe} non renseignés`}
+        </button>
+      )}
+
       {/* Recherche */}
       <input value={search} onChange={e => setSearch(e.target.value)}
         placeholder="Rechercher un joueur..."
         style={{ width: '100%', padding: '8px 12px', border: '0.5px solid var(--border)', borderRadius: 10, fontSize: 13, outline: 'none', boxSizing: 'border-box', marginBottom: 12 }} />
 
       {/* Réinitialiser filtre */}
-      {(filterStatut !== 'tous' || search) && (
+      {(filterStatut !== 'tous' || groupe !== 'tous' || search) && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-          <button onClick={() => { setFilterStatut('tous'); setSearch('') }}
+          <button onClick={() => { setFilterStatut('tous'); setGroupe('tous'); setSearch('') }}
             style={{ fontSize: 11, color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}>
             Tout afficher
           </button>
@@ -261,6 +329,10 @@ export default function PresencesMatchPage() {
             const motif = presences[j.id]?.motif || ''
             const st = STATUTS[statut]
             const forme = formes[j.id] ? FORMES[formes[j.id]] : null
+            if (estSeance) return (
+              <LigneSeance key={j.id} joueur={j} statut={statut} groupe={statut === 'present' ? groupeDe(j) : null} motif={motif} forme={forme}
+                onChoix={(s, g) => choisir(j.id, s, g)} onMotif={m => setMotif(j.id, m)} />
+            )
             return (
               <div key={j.id} style={{ marginBottom: 14, paddingBottom: 14, borderBottom: '0.5px solid var(--bg-secondary)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>

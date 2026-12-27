@@ -1,5 +1,5 @@
 import webpush from 'web-push'
-import { adminClient, sendPushToSubscriptions, captureError } from './_lib.js'
+import { adminClient, idsAttendusRpe, sendPushToSubscriptions, captureError } from './_lib.js'
 
 const supabase = adminClient()
 
@@ -40,7 +40,7 @@ export default async function handler(req, res) {
     })
 
     if (aRelancer.length) {
-      const { data: joueurs } = await supabase.from('joueurs').select('id, auth_id, prenom').not('auth_id', 'is', null)
+      const { data: joueurs } = await supabase.from('joueurs').select('id, auth_id, prenom').eq('archive', false).not('auth_id', 'is', null)
       // Déjà relancés (cf. supabase-notif-relances.sql) : sans ça, tant qu'un joueur ne
       // remplit pas son RPE, ce cron (toutes les 15 min, fenêtre 48h) le renvoie en
       // boucle — jusqu'à ~190 notifications pour un seul événement.
@@ -50,10 +50,8 @@ export default async function handler(req, res) {
       const dejaRelanceSet = new Set((dejaRelances || []).map(r => `${r.evenement_id}:${r.joueur_id}`))
 
       for (const ev of aRelancer) {
-        const { data: pres } = await supabase.from('presences').select('joueur_id, statut').eq('evenement_id', ev.id)
-        const presMap = {}
-        for (const p of (pres || [])) presMap[p.joueur_id] = p.statut
-        const eligibles = (joueurs || []).filter(j => presMap[j.id] !== 'absent' && presMap[j.id] !== 'blesse')
+        const attendus = await idsAttendusRpe(supabase, ev)
+        const eligibles = (joueurs || []).filter(j => attendus.has(j.id))
 
         // Le Footbar est facultatif (capteur pas toujours dispo, club amateur) : seul le
         // RPE déclenche une relance automatique, pour ne pas notifier des joueurs pour

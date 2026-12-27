@@ -20,7 +20,7 @@ export default function ImportJoueursPage() {
     { key: 'prenom', label: 'Prénom *', required: true },
     { key: 'poste', label: 'Poste' },
     { key: 'numero', label: 'Numéro' },
-    { key: 'groupe', label: 'Groupe/Pôle' },
+    { key: 'groupe', label: 'Groupe habituel (A, B, C ou D)' },
     { key: 'date_naissance', label: 'Date naissance' },
     { key: 'licence', label: 'N° Licence' },
     { key: 'pied', label: 'Pied fort' },

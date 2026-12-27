@@ -7,6 +7,7 @@ import { chargesDepuisRpe, indicateursJoueur, intensiteRpe } from './charge'
 import { computePresenceBreakdown } from './presenceStats'
 import { noteSur10 } from './feuilleMatch'
 import { attendus } from './suiviRetours'
+import { groupeHabituel, groupeSurEvenement } from './groupes'
 
 const JOUR = 24 * 60 * 60 * 1000
 
@@ -169,9 +170,17 @@ function statsFootbar(lignes, p) {
 // Une ligne par joueur : { joueur, valeurs: { cleColonne: nombre | null } }.
 // `evenements` : événements passés de la saison ; les autres listes sont les lignes brutes
 // des tables, les lignes hors de ces événements sont ignorées.
-export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, maintenant = new Date() }) {
+//
+// `equipe` (A-D) : ne garde que ce qui a été fait avec ce groupe (matchs de l'équipe, RPE,
+// Footbar et forme des séances suivies dans ce groupe) et les joueurs de ce groupe ou y ayant
+// joué ou travaillé. Présences, charge, blessures et physique restent ceux du joueur entier.
+export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, maintenant = new Date(), equipe = 'tous' }) {
   const ev = new Map((d.evenements || []).map(e => [e.id, e]))
-  const garder = (lignes, test) => (lignes || []).filter(l => ev.has(l.evenement_id) && test(ev.get(l.evenement_id)))
+  const parId = new Map((d.joueurs || []).map(j => [j.id, j]))
+  const groupeSeance = new Map((d.presences || []).filter(p => p.groupe).map(p => [`${p.evenement_id}:${p.joueur_id}`, p.groupe]))
+  const duGroupe = (e, joueurId) => equipe === 'tous'
+    || groupeSurEvenement(e, parId.get(joueurId), groupeSeance.get(`${e.id}:${joueurId}`)) === equipe
+  const garder = (lignes, test) => (lignes || []).filter(l => ev.has(l.evenement_id) && test(ev.get(l.evenement_id)) && duGroupe(ev.get(l.evenement_id), l.joueur_id))
   const match = e => matchRetenu(e, filtreMatch)
   const seance = e => e.type === 'seance'
 
@@ -180,7 +189,7 @@ export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, main
   const notes = parJoueur(garder(d.notesCoach, match))
   const footM = parJoueur(garder(d.footbar, match))
   const footE = parJoueur(garder(d.footbar, seance))
-  const presences = parJoueur(garder(d.presences, seance))
+  const presences = parJoueur((d.presences || []).filter(p => ev.get(p.evenement_id)?.type === 'seance'))
   const rpe = parJoueur(garder(d.rpe, () => true))
   const forme = parJoueur(garder(d.forme, () => true))
   const blessures = parJoueur(d.blessures)
@@ -194,18 +203,24 @@ export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, main
     joueurs: d.joueurs || [],
     convoques: parEvenement((d.convocations || []).filter(c => c.convoque !== false)),
     absents: parEvenement((d.presences || []).filter(p => p.statut === 'absent' || p.statut === 'blesse')),
+    presents: parEvenement((d.presences || []).filter(p => p.statut === 'present' || p.statut === 'exterieur')),
   }
   const nbAttendus = new Map(), nbRendus = new Map()
   const rpeParEv = parEvenement(d.rpe)
   for (const e of d.evenements || []) {
     if (e.type !== 'match' && e.type !== 'seance') continue
     for (const j of attendus(e, ctx)) {
+      if (!duGroupe(e, j.id)) continue
       nbAttendus.set(j.id, (nbAttendus.get(j.id) || 0) + 1)
       if (rpeParEv.get(e.id)?.has(j.id)) nbRendus.set(j.id, (nbRendus.get(j.id) || 0) + 1)
     }
   }
 
-  return (d.joueurs || []).map(j => {
+  const joueurs = (d.joueurs || []).filter(j => equipe === 'tous' || groupeHabituel(j) === equipe
+    || stats(j.id).length || convocs(j.id).length || rpe(j.id).length || footM(j.id).length || footE(j.id).length
+    || (d.presences || []).some(p => p.joueur_id === j.id && p.groupe === equipe && ev.get(p.evenement_id)?.type === 'seance'))
+
+  return joueurs.map(j => {
     const s = stats(j.id), n = notes(j.id), r = rpe(j.id), b = blessures(j.id), fo = forme(j.id)
     const aJoue = s.length > 0
     const compte = v => (aJoue ? v : null)

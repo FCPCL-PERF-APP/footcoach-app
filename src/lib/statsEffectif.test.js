@@ -121,3 +121,35 @@ describe('synthèse, comparaison et tri', () => {
     expect(joursArret({ date_debut: '2026-06-01', date_retour_effective: '2026-07-11' }, debutSaison, maintenant)).toBe(10)
   })
 })
+
+describe('filtre par équipe', () => {
+  const d = {
+    evenements: [
+      { id: 'mA', type: 'match', match_type: 'championnat', equipe: 'A', date_heure: '2026-10-04T13:00:00Z' },
+      { id: 'mB', type: 'match', match_type: 'championnat', equipe: 'B', date_heure: '2026-10-04T13:00:00Z' },
+      { id: 's', type: 'seance', equipe: 'A', date_heure: '2026-12-15T19:00:00Z' },
+    ],
+    joueurs: [{ id: 'a', nom: 'Alpha', groupe: 'A' }, { id: 'b', nom: 'Bravo', groupe: 'B' }, { id: 'c', nom: 'Charlie', groupe: 'C' }],
+    stats: [
+      { joueur_id: 'b', evenement_id: 'mA', buts: 1, temps_jeu: 30 }, { joueur_id: 'b', evenement_id: 'mB', buts: 2, temps_jeu: 90 },
+      { joueur_id: 'a', evenement_id: 'mA', buts: 0, temps_jeu: 90 },
+    ],
+    presences: [{ joueur_id: 'a', evenement_id: 's', statut: 'present', groupe: 'A' }, { joueur_id: 'b', evenement_id: 's', statut: 'present', groupe: 'A' }],
+    rpe: [{ joueur_id: 'a', evenement_id: 's', intensite: 6 }, { joueur_id: 'b', evenement_id: 's', intensite: 8 }],
+  }
+  const pour = equipe => Object.fromEntries(lignesEffectif(d, { debutSaison, maintenant, equipe }).map(l => [l.joueur.id, l.valeurs]))
+  it('équipe A : ses joueurs et ceux des autres groupes venus jouer ou s\'entraîner', () => {
+    const A = pour('A')
+    expect(Object.keys(A)).toEqual(['a', 'b'])
+    expect(A.b).toMatchObject({ matchs: 1, buts: 1, intensite: 8, rpeTaux: 100, present: 1 })
+  })
+  it('équipe B : seulement ce qui a été fait en B, la présence reste globale', () => {
+    const B = pour('B')
+    expect(Object.keys(B)).toEqual(['b'])
+    expect(B.b).toMatchObject({ matchs: 1, buts: 2, intensite: null, present: 1 })
+  })
+  it('sans filtre : total des équipes', () => {
+    expect(pour('tous').b).toMatchObject({ matchs: 2, buts: 3 })
+    expect(Object.keys(pour('tous'))).toEqual(['a', 'b', 'c'])
+  })
+})

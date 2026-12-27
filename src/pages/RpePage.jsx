@@ -4,6 +4,8 @@ import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import { supabase, authHeaders } from '../lib/supabase'
 import { Card, PageHeader, Badge, Button, Select, Textarea, BarChart, Spinner, AlertCard } from '../components/UI'
+import { groupeSurEvenement, suffixeEquipe } from '../lib/groupes'
+import FiltreGroupe from '../components/FiltreGroupe'
 import { THEME } from '../theme'
 import { BarChart3, Users, Hourglass, AlertTriangle, CheckCircle2, MessageSquare, Bell, ClipboardCheck, Save } from 'lucide-react'
 
@@ -51,10 +53,13 @@ export default function RpePage() {
   const [activeTab, setActiveTab] = useState('bilan')
   const [events, setEvents] = useState([])
   const [selectedEvent, setSelectedEvent] = useState(eventIdParam || '')
-  const [rpeData, setRpeData] = useState([])
+  const [rpeBrut, setRpeData] = useState([])
   const [joueurs, setJoueurs] = useState([])
   const [convoqueIds, setConvoqueIds] = useState(null)
   const [absentIds, setAbsentIds] = useState(new Set())
+  const [presentIds, setPresentIds] = useState(new Set())
+  const [groupesSeance, setGroupesSeance] = useState({})
+  const [groupe, setGroupe] = useState('tous')
   const [loading, setLoading] = useState(true)
   const [relanceState, setRelanceState] = useState(null)
   const [rpeCoachData, setRpeCoachData] = useState([])
@@ -94,12 +99,12 @@ export default function RpePage() {
   }
 
   async function loadJoueurs() {
-    const { data } = await supabase.from('joueurs').select('id,nom,prenom,poste').eq('archive', false).order('nom')
+    const { data } = await supabase.from('joueurs').select('id,nom,prenom,poste,groupe').eq('archive', false).order('nom')
     setJoueurs(data || [])
   }
 
   async function loadRpe() {
-    const { data } = await supabase.from('rpe').select('*, joueurs(nom,prenom,poste)').eq('evenement_id', selectedEvent)
+    const { data } = await supabase.from('rpe').select('*, joueurs(nom,prenom,poste,groupe)').eq('evenement_id', selectedEvent)
     setRpeData(data || [])
   }
 
@@ -161,8 +166,10 @@ export default function RpePage() {
   // filtre, il apparaissait dans "Manquants" au même titre que ceux qui devaient
   // réellement le faire, ce qui gonflait artificiellement la liste de relance.
   async function loadPresences() {
-    const { data } = await supabase.from('presences').select('joueur_id, statut').eq('evenement_id', selectedEvent)
+    const { data } = await supabase.from('presences').select('joueur_id, statut, groupe').eq('evenement_id', selectedEvent)
     setAbsentIds(new Set((data || []).filter(p => p.statut === 'absent' || p.statut === 'blesse').map(p => p.joueur_id)))
+    setPresentIds(new Set((data || []).filter(p => p.statut === 'present' || p.statut === 'exterieur').map(p => p.joueur_id)))
+    setGroupesSeance(Object.fromEntries((data || []).filter(p => p.groupe).map(p => [p.joueur_id, p.groupe])))
   }
 
   const currentEvent = events.find(e => e.id === selectedEvent)
@@ -188,11 +195,18 @@ export default function RpePage() {
     value: groupAvgCoach(item.key) ?? 0,
     color: rpeColor(groupAvgCoach(item.key) ?? 0)
   }))
-  // Effectif ciblé par cet événement : tout le monde pour une séance, seulement les
-  // convoqués pour un match (les autres n'ont pas à remplir leur RPE) — dans les deux
-  // cas, on retire les absents/blessés qui n'ont rien à saisir.
-  const joueursCibles = (convoqueIds ? joueurs.filter(j => convoqueIds.has(j.id)) : joueurs)
+  // Effectif ciblé : les convoqués pour un match ; pour une séance, les présents (tout
+  // l'effectif tant que les présences ne sont pas saisies). Moins les absents/blessés.
+  const concernes = (convoqueIds ? joueurs.filter(j => convoqueIds.has(j.id)) : presentIds.size ? joueurs.filter(j => presentIds.has(j.id)) : joueurs)
     .filter(j => !absentIds.has(j.id))
+  // Filtre A/B/C/D : sur les séances seulement, un match n'ayant qu'une équipe.
+  const parGroupe = currentEvent?.type === 'seance'
+  const groupeDe = (id, joueur) => groupeSurEvenement(currentEvent, joueur || joueurs.find(j => j.id === id), groupesSeance[id])
+  const garde = (id, joueur) => !parGroupe || groupe === 'tous' || groupeDe(id, joueur) === groupe
+  const joueursCibles = concernes.filter(j => garde(j.id, j))
+  const rpeData = rpeBrut.filter(r => garde(r.joueur_id, r.joueurs))
+  const nbRemplis = joueursCibles.filter(j => rpeData.some(r => r.joueur_id === j.id)).length
+  const compteGroupes = concernes.reduce((c, j) => { const g = groupeDe(j.id, j); return { ...c, [g]: (c[g] || 0) + 1 } }, { tous: concernes.length })
 
   // Calcul moyennes groupe
   function groupAvg(key) {
@@ -253,9 +267,11 @@ export default function RpePage() {
         onChange={setSelectedEvent}
         options={events.map(e => ({
           value: e.id,
-          label: `${e.titre} — ${e.date_heure ? format(parseISO(e.date_heure), 'd MMM', { locale: fr }) : ''}`
+          label: `${e.titre}${suffixeEquipe(e)} — ${e.date_heure ? format(parseISO(e.date_heure), 'd MMM', { locale: fr }) : ''}`
         }))}
       />
+
+      {parGroupe && <FiltreGroupe valeur={groupe} onChange={setGroupe} compte={compteGroupes} />}
 
       {/* Tabs — RPE Coach n'a d'intérêt que sur un match pour l'instant (pas de sens
           côté séance pour le moment), donc masqué sur une séance. */}
@@ -294,7 +310,7 @@ export default function RpePage() {
 
               <Card>
                 <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                  Moyenne équipe — {rpeData.length} réponse(s)
+                  {parGroupe && groupe !== 'tous' ? `Moyenne groupe ${groupe}` : 'Moyenne équipe'} — {rpeData.length} réponse(s)
                 </p>
                 <p style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 12 }}>
                   0 = Très faible · 5 = Très élevé
@@ -311,15 +327,15 @@ export default function RpePage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <div style={{
                     width: 64, height: 64, borderRadius: '50%',
-                    border: `6px solid ${rpeData.length / Math.max(joueursCibles.length, 1) >= 0.8 ? 'var(--success)' : 'var(--warning)'}`,
+                    border: `6px solid ${nbRemplis / Math.max(joueursCibles.length, 1) >= 0.8 ? 'var(--success)' : 'var(--warning)'}`,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     fontSize: 16, fontWeight: 700
                   }}>
-                    {joueursCibles.length ? Math.round(rpeData.length / joueursCibles.length * 100) : 0}%
+                    {joueursCibles.length ? Math.round(nbRemplis / joueursCibles.length * 100) : 0}%
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                    <strong style={{ color: 'var(--text-primary)' }}>{rpeData.length}</strong> joueur(s) ont rempli leur RPE<br />
-                    sur <strong style={{ color: 'var(--text-primary)' }}>{joueursCibles.length}</strong> {convoqueIds ? 'convoqué(s)' : 'dans l\'effectif'}
+                    <strong style={{ color: 'var(--text-primary)' }}>{nbRemplis}</strong> joueur(s) ont rempli leur RPE<br />
+                    sur <strong style={{ color: 'var(--text-primary)' }}>{joueursCibles.length}</strong> {convoqueIds ? 'convoqué(s)' : presentIds.size ? 'présent(s)' : 'dans l\'effectif'}
                   </div>
                 </div>
               </Card>

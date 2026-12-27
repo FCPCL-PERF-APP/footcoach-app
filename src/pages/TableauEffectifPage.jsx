@@ -9,6 +9,7 @@ import { toCSV, downloadCSV } from '../lib/csv'
 import { COLONNES, GROUPES, lignesEffectif, syntheseEffectif, comparer, trierLignes, formater } from '../lib/statsEffectif'
 import { useAuth } from '../hooks/useAuth'
 import { Card, PageHeader, Spinner } from '../components/UI'
+import FiltreGroupe from '../components/FiltreGroupe'
 import { CAT_COLORS } from '../theme'
 
 const FILTRES_MATCH = [
@@ -35,6 +36,7 @@ export default function TableauEffectifPage() {
   const [erreur, setErreur] = useState(null)
   const [filtreMatch, setFiltreMatch] = useState('officiels')
   const [poste, setPoste] = useState('tous')
+  const [equipeChoisie, setEquipeChoisie] = useState('tous')
   const [groupe, setGroupe] = useState('tout')
   const [tri, setTri] = useState({ cle: 'nom', desc: false })
 
@@ -45,14 +47,14 @@ export default function TableauEffectifPage() {
       // Tables lues en entier : lignesEffectif ne garde que les événements de la saison.
       const lire = (table, champs) => toutLire(() => supabase.from(table).select(champs))
       const requetes = {
-        joueurs: supabase.from('joueurs').select('id, nom, prenom, poste, numero, date_naissance, taille, poids, vma, fc_max, fc_repos').eq('archive', false).order('nom'),
-        evenements: supabase.from('evenements').select('id, type, match_type, date_heure, duree_min').gte('date_heure', debut).lte('date_heure', fin),
+        joueurs: supabase.from('joueurs').select('id, nom, prenom, poste, numero, groupe, date_naissance, taille, poids, vma, fc_max, fc_repos').eq('archive', false).order('nom'),
+        evenements: supabase.from('evenements').select('id, type, match_type, equipe, date_heure, duree_min').gte('date_heure', debut).lte('date_heure', fin),
         convocations: lire('convocations', 'joueur_id, evenement_id, convoque'),
         stats: lire('stats_match', 'joueur_id, evenement_id, note, temps_jeu, buts, passes_decisives, titulaire, carton_jaune, carton_rouge, penaltys_marques, penaltys_rates'),
         collectif: supabase.from('stats_collectives').select('evenement_id, tab_tireurs').not('tab_tireurs', 'is', null),
         notesCoach: lire('rpe_coach', 'joueur_id, evenement_id, note_globale, perf_individuelle, investissement, consignes, qualite_technique'),
         footbar: lire('footbar', 'joueur_id, evenement_id, distance_km, sprint_max, sprints, distance_hi, ballons_touches, nb_passes, nb_tirs'),
-        presences: lire('presences', 'joueur_id, evenement_id, statut'),
+        presences: lire('presences', 'joueur_id, evenement_id, statut, groupe'),
         rpe: lire('rpe', 'joueur_id, evenement_id, intensite, difficulte, fatigue, implication, motivation, perf_individuelle, perf_collective'),
         forme: lire('forme_joueur', 'joueur_id, evenement_id, forme'),
         blessures: supabase.from('blessures').select('joueur_id, date_debut, date_retour_effective'),
@@ -70,7 +72,7 @@ export default function TableauEffectifPage() {
     return () => { actif = false }
   }, [])
 
-  const lignes = useMemo(() => (donnees ? lignesEffectif(donnees, { filtreMatch, debutSaison: donnees.debutSaison }) : []), [donnees, filtreMatch])
+  const lignes = useMemo(() => (donnees ? lignesEffectif(donnees, { filtreMatch, debutSaison: donnees.debutSaison, equipe: equipeChoisie }) : []), [donnees, filtreMatch, equipeChoisie])
   const equipe = useMemo(() => syntheseEffectif(lignes), [lignes])
   const postes = useMemo(() => [...new Set(lignes.map(l => l.joueur.poste).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')), [lignes])
 
@@ -97,7 +99,7 @@ export default function TableauEffectifPage() {
         ligneMoy('Moyenne équipe', equipe),
         ['Total équipe', '', ...COLONNES.map(c => nb(c, equipe.totaux[c.cle]))],
       ],
-    ), `FCPCL_effectif_${filtreMatch}_${format(new Date(), 'dd-MM-yyyy')}.csv`)
+    ), `FCPCL_effectif_${equipeChoisie === 'tous' ? '' : `${equipeChoisie}_`}${filtreMatch}_${format(new Date(), 'dd-MM-yyyy')}.csv`)
   }
 
   const ligneSynthese = (titre, valeurs, { fond, dec1 = false, gras = 700 }) => (
@@ -122,10 +124,11 @@ export default function TableauEffectifPage() {
 
       {erreur ? (
         <Card><p style={{ fontSize: 13, color: 'var(--danger)' }}>Erreur de chargement — {erreur}</p></Card>
-      ) : !donnees ? <Spinner /> : lignes.length === 0 ? (
+      ) : !donnees ? <Spinner /> : donnees.joueurs.length === 0 ? (
         <Card><p style={{ fontSize: 13, color: 'var(--text-muted)' }}>Aucun joueur dans l'effectif.</p></Card>
       ) : (
         <>
+          <FiltreGroupe valeur={equipeChoisie} onChange={setEquipeChoisie} style={{ marginBottom: 8 }} />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
             <select aria-label="Matchs pris en compte" value={filtreMatch} onChange={e => setFiltreMatch(e.target.value)} style={select}>
               {FILTRES_MATCH.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -217,6 +220,7 @@ export default function TableauEffectifPage() {
 
           <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 10 }}>
             <p><b style={{ color: 'var(--success)' }}>▲</b> mieux et <b style={{ color: 'var(--danger)' }}>▼</b> moins bien que la moyenne de l'équipe, à partir de 10 % d'écart. Touche un titre de colonne pour trier, un nom pour ouvrir la fiche.</p>
+            {equipeChoisie !== 'tous' && <p><b>Groupe {equipeChoisie} :</b> matchs, notes, RPE et Footbar réalisés avec ce groupe, y compris par un joueur d'un autre groupe. Présences, charge et blessures restent celles de toute la saison du joueur.</p>}
             <p>Saison {labelSaison()}, joueurs non archivés. Matchs officiels = tous sauf la préparation. « — » : aucune donnée, le joueur n'entre pas dans la moyenne de la colonne. Le choix des matchs s'applique aux matchs, tirs, notes du coach et Footbar en match.</p>
           </div>
         </>

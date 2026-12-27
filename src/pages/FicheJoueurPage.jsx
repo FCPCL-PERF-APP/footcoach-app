@@ -416,7 +416,7 @@ export default function FicheJoueurPage() {
         <div style={{ flex: 1 }}>
           <p style={{ fontSize: 16, fontWeight: 700 }}>{joueur.nom} {joueur.prenom}</p>
           <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {joueur.poste} {joueur.numero ? `· N°${joueur.numero}` : ''} {joueur.groupe ? `· Pôle ${joueur.groupe}` : ''}
+            {joueur.poste} {joueur.numero ? `· N°${joueur.numero}` : ''} {joueur.groupe ? `· Groupe ${joueur.groupe}` : ''}
           </p>
           {blessureActive && (
             <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 6, background: 'var(--danger-bg)', color: 'var(--danger)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -593,7 +593,7 @@ export default function FicheJoueurPage() {
               <Field form={form} setForm={setForm} label="Pied fort" field="pied" disabled={!editing} options={['Droit','Gauche','Les deux']} />
               <Field form={form} setForm={setForm} label="Poste" field="poste" disabled={!editing} />
               <Field form={form} setForm={setForm} label="Numéro" field="numero" type="number" disabled={!editing} />
-              <Field form={form} setForm={setForm} label="Pôle / Groupe" field="groupe" disabled={!editing} options={['A','B','C','D','E']} />
+              <Field form={form} setForm={setForm} label="Groupe habituel" field="groupe" disabled={!editing} options={['A','B','C','D']} />
             </div>
           </Card>
           <Card>

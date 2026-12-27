@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { GROUPES_SENIORS, suffixeEquipe } from '../lib/groupes'
 import { supabase, authHeaders } from '../lib/supabase'
 import { resumeTab } from '../lib/tirsAuBut'
 import { etatsMatchs, libelleMatch } from '../lib/matchJoueur'
@@ -74,6 +75,7 @@ export default function CalendrierPage() {
       rdv_heure: form.type === 'match' ? form.rdv_heure : null,
       rdv_lieu: form.type === 'match' ? form.rdv_lieu : null,
       match_type: form.type === 'match' ? form.match_type : null,
+      equipe: (form.type === 'match' && form.equipe) || 'A',
       // Commentaire libre du coach (synthétique, RDV sur place...) — visible par tous
       // sur la carte du match, éditable uniquement par le coach.
       commentaire: form.type === 'match' ? (form.commentaire || null) : null,
@@ -115,7 +117,7 @@ export default function CalendrierPage() {
       heure: ev.date_heure?.split('T')[1]?.slice(0,5) || '15:00',
       lieu: ev.lieu || '', domicile: ev.domicile !== false,
       rdv_heure: ev.rdv_heure || '14:00', rdv_lieu: ev.rdv_lieu || '',
-      match_type: ev.match_type || 'championnat', commentaire: ev.commentaire || '',
+      equipe: ev.equipe || 'A', match_type: ev.match_type || 'championnat', commentaire: ev.commentaire || '',
       duree_min: ev.duree_min || ''
     })
     setShowAdd(true)
@@ -158,7 +160,7 @@ export default function CalendrierPage() {
       rdv_heure: ev.rdv_heure || '14:00', rdv_lieu: ev.rdv_lieu || '',
       // Pas de report du commentaire — spécifique au match d'origine (synthétique, RDV
       // sur place...), qui n'a aucune raison d'être valable pour le match dupliqué.
-      match_type: ev.match_type || 'championnat', commentaire: '',
+      equipe: ev.equipe || 'A', match_type: ev.match_type || 'championnat', commentaire: '',
       duree_min: ev.duree_min || ''
     })
     setShowAdd(true)
@@ -294,6 +296,8 @@ export default function CalendrierPage() {
               <Select label="Domicile / Déplacement" value={form.domicile ? 'dom' : 'dep'}
                 onChange={v => setForm(p => ({...p, domicile: v === 'dom'}))}
                 options={[{value:'dom',label:'Domicile'},{value:'dep',label:'Déplacement'}]} />
+              <Select label="Équipe" value={form.equipe || 'A'} onChange={v => setForm(p => ({...p, equipe: v}))}
+                options={GROUPES_SENIORS.map(g => ({ value: g, label: `Équipe ${g}` }))} />
               <Select label="Type de match" value={form.match_type || 'championnat'}
                 onChange={v => setForm(p => ({...p, match_type: v}))}
                 options={[
@@ -474,7 +478,7 @@ function EventCard({ ev, isCoach, isAdjoint, isJoueur, navigate, past = false, p
               color: CAT_COLORS[MATCH_TYPE_LABELS[ev.match_type].cat].color,
             }}>{MATCH_TYPE_LABELS[ev.match_type].label}</span>
           )}
-          <span style={{ fontSize: 13, fontWeight: 600 }}>{ev.titre}</span>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>{ev.titre}{suffixeEquipe(ev)}</span>
           {/* Score — visible dès qu'il a été saisi dans Stats collectives, pour retrouver
               d'un coup d'œil dans l'agenda la série de résultats en s'enchaînant. */}
           {score && (() => {
