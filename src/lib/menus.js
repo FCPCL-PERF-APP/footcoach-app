@@ -51,8 +51,8 @@ export const NAV_STAFF_MORE = [
 export const NAV_JOUEUR_MAIN = [
   { path: '/mon-dashboard', icon: Home,          label: 'Accueil' },
   { path: '/calendrier',    icon: Calendar,      label: 'Agenda' },
-  { path: '/mon-bilan',     icon: Trophy,        label: 'Ma saison' },
-  { path: '/ma-fiche',      icon: User,          label: 'Ma fiche' },
+  // Mon espace = Ma saison + Ma fiche (cf. OngletsEspace) ; `aussi` : pages où le bouton reste allumé.
+  { path: '/mon-bilan',     icon: User,          label: 'Mon espace', aussi: ['/ma-fiche', '/mes-objectifs', '/mes-badges'] },
   { path: '/messages',      icon: MessageCircle, label: 'Messages' },
   { path: '/plus',          icon: Menu,          label: 'Plus' },
 ]

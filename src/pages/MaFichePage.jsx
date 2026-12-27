@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { validateFile } from '../lib/upload'
 import { useAuth } from '../hooks/useAuth'
 import { Card, PageHeader, Button, Spinner } from '../components/UI'
 import PushToggle from '../components/PushToggle'
-import MesNotes from '../components/MesNotes'
+import OngletsEspace from '../components/OngletsEspace'
 import { ficheACompleter } from '../lib/ficheJoueur'
 import PhotoCropModal from '../components/PhotoCropModal'
 import { THEME, CAT_COLORS } from '../theme'
@@ -65,7 +65,10 @@ export default function MaFichePage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get('onglet') || 'infos')
+  // ?onglet=… : suivi aussi quand la fiche est déjà ouverte (bouton profil de l'en-tête).
+  const ongletDemande = useSearchParams()[0].get('onglet')
+  const [activeTab, setActiveTab] = useState(ongletDemande || 'infos')
+  useEffect(() => { if (ongletDemande) setActiveTab(ongletDemande) }, [ongletDemande])
   const [pwd, setPwd] = useState({ new: '', confirm: '' })
   const [pwdMsg, setPwdMsg] = useState(null)
   const [pwdSaving, setPwdSaving] = useState(false)
@@ -178,7 +181,7 @@ export default function MaFichePage() {
     setForm(p => ({ ...p, photo_url: urlData.publicUrl }))
   }
 
-  if (loading) return <div style={{ padding: 12 }}><Spinner /></div>
+  if (loading) return <div style={{ padding: 12 }}><OngletsEspace actif="fiche" manquants={0} /><Spinner /></div>
 
   // Calculs
   const imc = form.taille && form.poids
@@ -199,7 +202,6 @@ export default function MaFichePage() {
     { key: 'infos',    icon: User, label: 'Mes infos', cat: 'blue' },
     { key: 'physio',   icon: Heart, label: 'Physio & FC', cat: 'rose' },
     { key: 'objectifs', icon: Target, label: 'Objectifs', cat: 'amber' },
-    { key: 'notes',    icon: MessageSquare, label: 'Mes notes', cat: 'purple' },
     { key: 'poids',    icon: Scale, label: 'Mon poids', cat: 'teal' },
     { key: 'blessures',icon: Bandage, label: 'Blessures', cat: 'pink' },
     { key: 'compte',   icon: Lock, label: 'Compte', cat: 'slate' },
@@ -211,6 +213,8 @@ export default function MaFichePage() {
         <PhotoCropModal file={pendingPhoto} onCancel={() => setPendingPhoto(null)}
           onCropped={f => { setPendingPhoto(null); uploadPhoto(f) }} />
       )}
+      <OngletsEspace actif="fiche" joueurId={profile?.id} manquants={aCompleter.total} />
+
       {/* Hero */}
       <div style={{ background: 'var(--gradient)', borderRadius: 16, padding: '16px 14px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 14 }}>
         <label htmlFor="photo-upload-fiche" style={{ cursor: 'pointer', position: 'relative', display: 'block' }}>
@@ -249,12 +253,6 @@ export default function MaFichePage() {
         </Card>
       )}
 
-      {/* Stats, RPE et présences : regroupés dans « Ma saison » */}
-      <button onClick={() => navigate('/mon-bilan')} style={{
-        width: '100%', marginBottom: 14, padding: '10px 12px', background: 'var(--bg-card)', border: '0.5px solid var(--border)',
-        borderRadius: 10, fontSize: 12, color: 'var(--text-secondary)', cursor: 'pointer', textAlign: 'left'
-      }}>Mes stats, RPE et présences sont dans <strong style={{ color: 'var(--primary)' }}>Ma saison</strong> →</button>
-
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 12, overflowX: 'auto' }}>
         {tabs.map(t => {
@@ -277,8 +275,6 @@ export default function MaFichePage() {
           <CheckCircle2 size={13} /> Modifications enregistrées !
         </div>
       )}
-
-      {activeTab === 'notes' && <MesNotes joueurId={profile.id} />}
 
       {/* MES INFOS */}
       {activeTab === 'infos' && (

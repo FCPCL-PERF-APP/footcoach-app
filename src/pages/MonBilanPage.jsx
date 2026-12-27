@@ -8,6 +8,8 @@ import { Award, ChevronRight, Trophy, Swords, Heart, Calendar, Radio, Target, Ch
 import { computePresenceBreakdown } from '../lib/presenceStats'
 import { bornesSaison, labelSaison } from '../lib/saison'
 import TirsAuButJoueur from '../components/TirsAuButJoueur'
+import MesNotes from '../components/MesNotes'
+import OngletsEspace from '../components/OngletsEspace'
 
 function rpeColor(v) {
   if (!v) return 'var(--text-muted)'
@@ -100,29 +102,13 @@ export default function MonBilanPage() {
     setLoading(false)
   }
 
-  if (loading) return <div style={{ padding: 12 }}><Spinner /></div>
+  if (loading) return <div style={{ padding: 12 }}><OngletsEspace actif="saison" joueurId={profile?.id} /><Spinner /></div>
 
   const saisonLabel = labelSaison()
 
   return (
     <div style={{ padding: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-        <h1 style={{ fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 }}><Trophy size={17} color={'var(--primary)'} /> Ma saison {saisonLabel}</h1>
-      </div>
-
-      {/* Accès badges et objectifs */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
-        {[
-          { icon: Award, label: 'Mes badges', path: '/mes-badges', color: '#B8860B' },
-          { icon: Target, label: 'Mes objectifs', path: '/mes-objectifs', color: 'var(--primary)' },
-        ].map(l => (
-          <button key={l.path} onClick={() => navigate(l.path)} style={{
-            padding: '10px 12px', background: 'var(--bg-card)', border: '0.5px solid var(--border)', borderRadius: 10,
-            fontSize: 12, fontWeight: 600, color: l.color, cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-          }}><span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><l.icon size={14} /> {l.label}</span><ChevronRight size={14} /></button>
-        ))}
-      </div>
+      <OngletsEspace actif="saison" joueurId={profile?.id} />
 
       {/* Hero */}
       <div style={{ background: 'var(--gradient)', borderRadius: 16, padding: '16px 14px', marginBottom: 14 }}>
@@ -135,7 +121,7 @@ export default function MonBilanPage() {
           }
           <div>
             <p style={{ fontSize: 16, fontWeight: 800, color: '#fff' }}>{joueur?.nom} {joueur?.prenom}</p>
-            <p style={{ fontSize: 12, color: 'rgba(255,255,255,.75)' }}>{joueur?.poste} {joueur?.numero ? `· N°${joueur.numero}` : ''}</p>
+            <p style={{ fontSize: 12, color: 'rgba(255,255,255,.75)' }}>{joueur?.poste} {joueur?.numero ? `· N°${joueur.numero}` : ''} · Saison {saisonLabel}</p>
           </div>
         </div>
         {/* Stats clés en hero */}
@@ -165,7 +151,7 @@ export default function MonBilanPage() {
           { label: 'Temps moy./match', value: stats?.tempsMoyMin !== '—' ? `${stats?.tempsMoyMin}'` : '—', color: 'var(--primary)' },
           { label: 'Titularisations', value: stats?.titulaire, color: 'var(--primary)' },
           { label: 'Cartons', value: stats?.cartons, color: 'var(--warning)' },
-          { label: 'Dist. moy./match', value: stats?.distMoy ? `${stats.distMoy}km` : '—', color: 'var(--primary)' },
+          { label: 'Dist. moy./match', value: stats?.distMoy && stats.distMoy !== '—' ? `${stats.distMoy}km` : '—', color: 'var(--primary)' },
           { label: 'Sprint max', value: stats?.sprintMax ? `${stats.sprintMax}km/h` : '—', color: 'var(--primary)' },
         ].map(s => (
           <div key={s.label} style={{ background: 'var(--bg-card)', border: '0.5px solid var(--border)', borderRadius: 12, padding: 10, textAlign: 'center' }}>
@@ -176,6 +162,9 @@ export default function MonBilanPage() {
       </div>
 
       <TirsAuButJoueur joueurId={profile?.id} titre="Mes pénaltys et tirs au but" />
+
+      {/* NOTES DE MATCH + observations partagées par le staff */}
+      <MesNotes joueurId={profile.id} />
 
       {/* RPE */}
       <p style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.5px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}><Heart size={11} /> Charge & bien-être</p>
@@ -254,7 +243,7 @@ export default function MonBilanPage() {
       {/* OBJECTIFS */}
       {stats?.objTotal > 0 && (
         <>
-          <p style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.5px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}><Target size={11} /> Objectifs</p>
+          <p style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.5px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}><Target size={11} /> Objectifs fixés par le staff</p>
           <Card style={{ marginBottom: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
@@ -271,6 +260,10 @@ export default function MonBilanPage() {
           </Card>
         </>
       )}
+
+      <button onClick={() => navigate('/mes-badges')} style={{ width: '100%', padding: '13px 14px', marginBottom: 14, background: 'var(--bg-card)', border: '0.5px solid var(--border)', borderRadius: 12, fontSize: 13, fontWeight: 600, color: '#B8860B', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Award size={15} /> Mes badges</span><ChevronRight size={15} />
+      </button>
 
       {/* Message coach */}
       <div style={{ background: 'var(--gradient)', borderRadius: 12, padding: 14, textAlign: 'center' }}>

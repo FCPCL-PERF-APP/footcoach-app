@@ -161,7 +161,7 @@ export default function BottomNav() {
         maxWidth: 'var(--app-max-width)', margin: '0 auto'
       }}>
         {mainItems.map(item => {
-          const active = item.path !== '/plus' && pathname.startsWith(item.path)
+          const active = item.path !== '/plus' && [item.path, ...(item.aussi || [])].some(p => pathname.startsWith(p))
           const isMoreOpen = item.path === '/plus' && showMore
           const showMsgBadge = item.path === '/messages' && unreadCount > 0
           const showPlusBadgeItem = item.path === '/plus' && showPlusBadge && !showMore

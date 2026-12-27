@@ -222,7 +222,7 @@ export default function DashboardJoueurPage() {
           <p style={{ fontSize: 13, fontWeight: 700, color: '#FFD700', display: 'flex', alignItems: 'center', gap: 6 }}>
             <Trophy size={15} /> Ma saison
           </p>
-          <p style={{ fontSize: 10, color: 'rgba(255,255,255,.6)' }}>Stats, RPE, présences, Footbar, objectifs et badges</p>
+          <p style={{ fontSize: 10, color: 'rgba(255,255,255,.6)' }}>Stats, notes, RPE, présences, Footbar et badges</p>
         </div>
         <ArrowRight size={18} color="#FFD700" />
       </div>

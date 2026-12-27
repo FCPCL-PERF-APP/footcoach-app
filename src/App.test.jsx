@@ -24,7 +24,7 @@ vi.mock('./hooks/usePush', () => ({ usePush: () => ({}) }))
 
 const PAGES = {
   staff: ['/', '/calendrier', '/dashboard', '/calendrier-visuel', '/match-live/e3', '/stats/e3', '/match/e3', '/analyse', '/tableau-effectif', '/joueurs', '/joueurs/j1', '/messages', '/rpe', '/footbar', '/charge-hebdo', '/staff'],
-  joueur: ['/', '/calendrier', '/calendrier-visuel', '/match-live/e3', '/match-live/e5', '/mon-suivi', '/mon-bilan', '/ma-fiche', '/joueurs', '/messages'],
+  joueur: ['/', '/calendrier', '/calendrier-visuel', '/match-live/e3', '/match-live/e5', '/mon-suivi', '/mon-bilan', '/ma-fiche', '/mes-objectifs', '/mes-badges', '/joueurs', '/messages'],
 }
 describe.each(['coach', 'adjoint', 'joueur'])('%s : les pages s\'affichent sans planter', role => {
   it.each(PAGES[role === 'joueur' ? 'joueur' : 'staff'])('%s', async chemin => {
