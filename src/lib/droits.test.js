@@ -27,7 +27,7 @@ describe('rôles', () => {
 })
 
 describe('accès aux pages', () => {
-  const reserveCoach = ['/joueurs/nouveau', '/joueurs/import', '/archive-saison', '/stats-connexion', '/export']
+  const reserveCoach = ['/joueurs/nouveau', '/joueurs/import', '/joueurs/invitations', '/archive-saison', '/stats-connexion', '/export']
   const reserveStaff = ['/rpe', '/footbar', '/dashboard', '/stats/:id', '/charge-hebdo', '/bilan-saison', '/analyse', '/joueurs/:id/radar']
   const reserveJoueur = ['/mon-suivi', '/ma-fiche', '/mon-dashboard', '/mon-bilan', '/mes-badges', '/mes-objectifs']
 

@@ -9,6 +9,7 @@ export const PAGE_TITLES = {
   '/footbar': 'Footbar équipe',
   '/mon-suivi': 'Mon suivi',
   '/joueurs': 'Joueurs',
+  '/joueurs/invitations': 'Invitations',
   '/messages': 'Messages',
   '/dashboard': 'Dashboard',
   '/mon-dashboard': 'Accueil',

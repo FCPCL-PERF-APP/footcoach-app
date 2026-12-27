@@ -29,6 +29,7 @@ const TableauEffectifPage    = lazy(() => import('./pages/TableauEffectifPage'))
 const DashboardJoueurPage    = lazy(() => import('./pages/DashboardJoueurPage'))
 const RessourcesPage         = lazy(() => import('./pages/RessourcesPage'))
 const StaffPage              = lazy(() => import('./pages/StaffPage'))
+const InvitationsPage        = lazy(() => import('./pages/InvitationsPage'))
 const StatsConnexionPage     = lazy(() => import('./pages/StatsConnexionPage'))
 const StatsPage              = lazy(() => import('./pages/StatsPage'))
 const FeuilleMatchPage       = lazy(() => import('./pages/FeuilleMatchPage'))
@@ -176,6 +177,7 @@ function AppContent() {
           <Route path="/joueurs"                element={<JoueursPage />} />
           <Route path="/joueurs/nouveau" element={garde('/joueurs/nouveau', <NouveauJoueurPage />)} />
           <Route path="/joueurs/import" element={garde('/joueurs/import', <ImportJoueursPage />)} />
+          <Route path="/joueurs/invitations" element={garde('/joueurs/invitations', <InvitationsPage />)} />
           <Route path="/joueurs/:id"            element={<FicheJoueurPage />} />
           <Route path="/joueurs/:id/blessures"  element={<BlessuresPage />} />
           <Route path="/joueurs/:id/objectifs"  element={<ObjectifsPage />} />

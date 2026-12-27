@@ -6,7 +6,7 @@ import { queryEquipe } from '../lib/joueursEquipe'
 import { useAuth } from '../hooks/useAuth'
 import { Spinner, Avatar } from '../components/UI'
 import { THEME, CAT_COLORS } from '../theme'
-import { Download, Plus, AlertTriangle, ArrowRight, Search, Tag, Heart, Archive, ArchiveRestore, ChevronRight, Bandage } from 'lucide-react'
+import { Download, Mail, Plus, AlertTriangle, ArrowRight, Search, Tag, Heart, Archive, ArchiveRestore, ChevronRight, Bandage } from 'lucide-react'
 
 const AVATAR_COLORS = [
   { bg: '#B5D4F4', color: '#0C447C' },
@@ -128,6 +128,9 @@ export default function JoueursPage() {
         <h1 style={{ fontSize: 18, fontWeight: 600 }}>Joueurs</h1>
         {isCoach && (
           <div style={{ display: 'flex', gap: 6 }}>
+            <button onClick={() => navigate('/joueurs/invitations')} style={{ padding: '5px 10px', borderRadius: 8, border: '0.5px solid var(--border)', background: 'transparent', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Mail size={13} /> Inviter
+            </button>
             <button onClick={() => navigate('/joueurs/import')} style={{ padding: '5px 10px', borderRadius: 8, border: '0.5px solid var(--border)', background: 'transparent', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}>
               <Download size={13} /> Import
             </button>

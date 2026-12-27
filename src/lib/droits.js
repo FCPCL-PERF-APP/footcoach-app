@@ -29,7 +29,7 @@ export const ACCES_PAGES = {
   '/tirage-au-sort': 'staff', '/classement': 'staff', '/stats-matchs': 'staff',
   '/analyse': 'staff', '/tableau-effectif': 'staff', '/joueurs/:id/radar': 'staff',
 
-  '/joueurs/nouveau': 'coach', '/joueurs/import': 'coach', '/archive-saison': 'coach',
+  '/joueurs/nouveau': 'coach', '/joueurs/import': 'coach', '/joueurs/invitations': 'coach', '/archive-saison': 'coach',
   '/stats-connexion': 'coach', '/export': 'coach',
 
   '/mon-suivi': 'joueur', '/ma-fiche': 'joueur', '/mes-objectifs': 'joueur',
