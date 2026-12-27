@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { COLONNES, GROUPES, lignesEffectif, syntheseEffectif, comparer, trierLignes, joursArret, formater } from './statsEffectif'
+import { COLONNES, GROUPES, lignesEffectif, syntheseEffectif, comparer, trierLignes, joursArret, formater, agesMoyens } from './statsEffectif'
 
 const maintenant = new Date('2026-12-20T12:00:00Z')
 const debutSaison = '2026-07-01T00:00:00Z'
@@ -119,6 +119,21 @@ describe('synthèse, comparaison et tri', () => {
     expect(formater(col('note'), 6.54)).toBe('6,5')
     expect(formater(col('buts'), null)).toBe('—')
     expect(joursArret({ date_debut: '2026-06-01', date_retour_effective: '2026-07-11' }, debutSaison, maintenant)).toBe(10)
+  })
+})
+
+describe('agesMoyens', () => {
+  const J = [['A', '2000-12-25'], ['A', '2006-12-31'], ['B', '1986-01-01'], ['B', null], ['C', null]].map(([groupe, date_naissance]) => ({ groupe, date_naissance }))
+  const r = agesMoyens(J, new Date('2026-12-27T12:00:00'))
+  it('moyenne globale et par groupe, sans les dates inconnues', () => {
+    expect(r.A).toEqual({ moyenne: 22.5, connus: 2, total: 2 }) // 26 et 19 ans
+    expect(r.B).toEqual({ moyenne: 40, connus: 1, total: 2 })
+    expect(r.tous).toMatchObject({ connus: 3, total: 5 })
+    expect(r.tous.moyenne).toBeCloseTo(85 / 3)
+  })
+  it('groupe sans aucune date : pas de moyenne', () => {
+    expect(r.C.moyenne).toBe(null)
+    expect(r.D).toEqual({ moyenne: null, connus: 0, total: 0 })
   })
 })
 

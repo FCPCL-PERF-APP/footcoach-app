@@ -7,7 +7,7 @@ import { chargesDepuisRpe, indicateursJoueur, intensiteRpe } from './charge'
 import { computePresenceBreakdown } from './presenceStats'
 import { noteSur10 } from './feuilleMatch'
 import { attendus } from './suiviRetours'
-import { groupeHabituel, groupeSurEvenement } from './groupes'
+import { GROUPES_SENIORS, groupeHabituel, groupeSurEvenement } from './groupes'
 
 const JOUR = 24 * 60 * 60 * 1000
 
@@ -152,6 +152,18 @@ function ageA(dateNaissance, maintenant) {
   let a = maintenant.getFullYear() - n.getFullYear()
   if (maintenant.getMonth() < n.getMonth() || (maintenant.getMonth() === n.getMonth() && maintenant.getDate() < n.getDate())) a--
   return a >= 0 && a < 100 ? a : null
+}
+
+// Âge moyen de l'effectif ('tous') et de chaque groupe habituel : { moyenne, connus, total }.
+export function agesMoyens(joueurs, maintenant = new Date()) {
+  const calcul = liste => {
+    const ages = nombres(liste.map(j => ageA(j.date_naissance, maintenant)))
+    return { moyenne: moyenne(ages), connus: ages.length, total: liste.length }
+  }
+  return {
+    tous: calcul(joueurs),
+    ...Object.fromEntries(GROUPES_SENIORS.map(g => [g, calcul(joueurs.filter(j => groupeHabituel(j) === g))])),
+  }
 }
 
 function statsFootbar(lignes, p) {

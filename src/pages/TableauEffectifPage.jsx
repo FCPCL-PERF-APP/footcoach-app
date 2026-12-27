@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison, labelSaison } from '../lib/saison'
 import { toCSV, downloadCSV } from '../lib/csv'
-import { COLONNES, GROUPES, lignesEffectif, syntheseEffectif, comparer, trierLignes, formater } from '../lib/statsEffectif'
+import { COLONNES, GROUPES, lignesEffectif, syntheseEffectif, comparer, trierLignes, formater, agesMoyens } from '../lib/statsEffectif'
 import { useAuth } from '../hooks/useAuth'
 import { Card, PageHeader, Spinner } from '../components/UI'
 import FiltreGroupe from '../components/FiltreGroupe'
@@ -74,9 +74,11 @@ export default function TableauEffectifPage() {
 
   const lignes = useMemo(() => (donnees ? lignesEffectif(donnees, { filtreMatch, debutSaison: donnees.debutSaison, equipe: equipeChoisie }) : []), [donnees, filtreMatch, equipeChoisie])
   const equipe = useMemo(() => syntheseEffectif(lignes), [lignes])
+  const ages = useMemo(() => agesMoyens(donnees?.joueurs || []), [donnees])
   const postes = useMemo(() => [...new Set(lignes.map(l => l.joueur.poste).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')), [lignes])
 
   const visibles = trierLignes(poste === 'tous' ? lignes : lignes.filter(l => l.joueur.poste === poste), tri.cle, tri.desc)
+  const utilises = visibles.filter(l => l.valeurs.matchs > 0).length
   const synthesePoste = poste === 'tous' ? null : syntheseEffectif(visibles)
   const groupes = groupe === 'tout' ? GROUPES : GROUPES.filter(g => g.cle === groupe)
   const colonnes = groupes.flatMap(g => COLONNES.filter(c => c.groupe === g.cle))
@@ -90,14 +92,14 @@ export default function TableauEffectifPage() {
 
   function exporter() {
     const nb = (c, v, dec) => (v == null ? '' : formater(c, v, dec))
-    const ligneMoy = (titre, s) => [titre, '', ...COLONNES.map(c => nb(c, s.moyennes[c.cle], Math.max(1, c.dec || 0)))]
+    const ligneMoy = (titre, s) => ['', titre, '', ...COLONNES.map(c => nb(c, s.moyennes[c.cle], Math.max(1, c.dec || 0)))]
     downloadCSV(toCSV(
-      ['Joueur', 'Poste', ...COLONNES.map(c => `${GROUPES.find(g => g.cle === c.groupe).label} - ${c.label}`)],
+      ['N°', 'Joueur', 'Poste', ...COLONNES.map(c => `${GROUPES.find(g => g.cle === c.groupe).label} - ${c.label}`)],
       [
-        ...visibles.map(l => [`${l.joueur.nom} ${l.joueur.prenom || ''}`.trim(), l.joueur.poste, ...COLONNES.map(c => nb(c, l.valeurs[c.cle]))]),
+        ...visibles.map((l, i) => [i + 1, `${l.joueur.nom} ${l.joueur.prenom || ''}`.trim(), l.joueur.poste, ...COLONNES.map(c => nb(c, l.valeurs[c.cle]))]),
         ...(synthesePoste ? [ligneMoy(`Moyenne ${poste}`, synthesePoste)] : []),
         ligneMoy('Moyenne équipe', equipe),
-        ['Total équipe', '', ...COLONNES.map(c => nb(c, equipe.totaux[c.cle]))],
+        ['', 'Total équipe', '', ...COLONNES.map(c => nb(c, equipe.totaux[c.cle]))],
       ],
     ), `FCPCL_effectif_${equipeChoisie === 'tous' ? '' : `${equipeChoisie}_`}${filtreMatch}_${format(new Date(), 'dd-MM-yyyy')}.csv`)
   }
@@ -129,6 +131,16 @@ export default function TableauEffectifPage() {
       ) : (
         <>
           <FiltreGroupe valeur={equipeChoisie} onChange={setEquipeChoisie} style={{ marginBottom: 8 }} />
+          {/* Une case par bouton du filtre, juste au-dessus. */}
+          <div style={{ display: 'flex', gap: 6, marginBottom: 10, textAlign: 'center' }}>
+            {Object.entries(ages).map(([g, a]) => (
+              <div key={g} title={`Date de naissance connue pour ${a.connus} joueur(s) sur ${a.total}`} style={{ flex: 1, minWidth: 0, padding: '6px 2px', borderRadius: 10, background: 'var(--bg-secondary)' }}>
+                <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{g === 'tous' ? 'Âge moyen' : `Âge ${g}`}</p>
+                <p style={{ fontSize: 15, fontWeight: 700 }}>{a.moyenne == null ? '—' : a.moyenne.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</p>
+                <p style={{ fontSize: 9, color: 'var(--text-muted)' }}>{a.connus}/{a.total} dates</p>
+              </div>
+            ))}
+          </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
             <select aria-label="Matchs pris en compte" value={filtreMatch} onChange={e => setFiltreMatch(e.target.value)} style={select}>
               {FILTRES_MATCH.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -153,6 +165,10 @@ export default function TableauEffectifPage() {
             })}
           </div>
 
+          <p style={{ fontSize: 12, marginBottom: 8 }}>
+            <b>{visibles.length}</b> joueur{visibles.length > 1 ? 's' : ''} dans la liste, dont <b>{utilises}</b> utilisé{utilises > 1 ? 's' : ''} en match{equipeChoisie === 'tous' ? '' : ` avec la ${equipeChoisie}`}
+          </p>
+
           {/* Sur grand écran, le tableau déborde du cadre de l'appli pour montrer plus de colonnes. */}
           <div style={{ width: 'min(100vw - 24px, 1700px)', marginLeft: '50%', transform: 'translateX(-50%)' }}>
             <div style={{ overflow: 'auto', maxHeight: '72vh', border: BORD, borderRadius: 12, background: 'var(--bg-card)' }}>
@@ -164,12 +180,12 @@ export default function TableauEffectifPage() {
                       <th key={g.cle} scope="colgroup" colSpan={COLONNES.filter(c => c.groupe === g.cle).length} style={{
                         background: CAT_COLORS[g.cat].bg, color: CAT_COLORS[g.cat].color, fontSize: 11, fontWeight: 700,
                         padding: '6px 8px', textAlign: 'left', borderLeft: '1.5px solid var(--border)', whiteSpace: 'nowrap',
-                      }}><span style={{ position: 'sticky', left: 150 }}>{g.label}</span></th>
+                      }}><span style={{ position: 'sticky', left: 174 }}>{g.label}</span></th>
                     ))}
                   </tr>
                   <tr>
                     <th aria-sort={triAria('nom')} style={{ ...figee('var(--bg-card)'), zIndex: 4, borderBottom: BORD, verticalAlign: 'bottom', padding: 0 }}>
-                      <button onClick={() => trier('nom')} style={{ border: 'none', background: 'none', padding: '6px 8px', fontSize: 11, fontWeight: 700, color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, width: 132 }}>
+                      <button onClick={() => trier('nom')} style={{ border: 'none', background: 'none', padding: '6px 8px', fontSize: 11, fontWeight: 700, color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, width: 158, paddingLeft: 32 }}>
                         Joueur {fleche('nom')}
                       </button>
                     </th>
@@ -185,15 +201,18 @@ export default function TableauEffectifPage() {
                   {synthesePoste && ligneSynthese(`Moyenne ${poste}`, synthesePoste.moyennes, { fond: 'var(--bg-secondary)', dec1: true, gras: 600 })}
                 </thead>
                 <tbody>
-                  {visibles.map(l => (
+                  {visibles.map((l, i) => (
                     <tr key={l.joueur.id}>
                       <th scope="row" style={{ ...cellule, ...figee('var(--bg-card)'), padding: 0, borderBottom: BORD }}>
-                        <button onClick={() => navigate(`/joueurs/${l.joueur.id}`)} style={{ border: 'none', background: 'none', padding: '6px 8px', cursor: 'pointer', textAlign: 'left', width: 132, color: 'var(--text-primary)' }}>
+                        <button onClick={() => navigate(`/joueurs/${l.joueur.id}`)} style={{ border: 'none', background: 'none', padding: '6px 8px', cursor: 'pointer', textAlign: 'left', width: 158, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ width: 18, flexShrink: 0, textAlign: 'right', fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>{i + 1}</span>
+                          <span style={{ minWidth: 0 }}>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600 }}>
                             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.joueur.nom} {l.joueur.prenom?.[0] ? `${l.joueur.prenom[0]}.` : ''}</span>
                             {l.blesse && <Bandage size={11} color="var(--warning)" aria-label="Blessé" style={{ flexShrink: 0 }} />}
                           </span>
                           <span style={{ display: 'block', fontSize: 10, fontWeight: 400, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.joueur.poste || '—'}</span>
+                          </span>
                         </button>
                       </th>
                       {colonnes.map(c => {
@@ -219,7 +238,8 @@ export default function TableauEffectifPage() {
           </div>
 
           <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5, marginTop: 10 }}>
-            <p><b style={{ color: 'var(--success)' }}>▲</b> mieux et <b style={{ color: 'var(--danger)' }}>▼</b> moins bien que la moyenne de l'équipe, à partir de 10 % d'écart. Touche un titre de colonne pour trier, un nom pour ouvrir la fiche.</p>
+            <p><b style={{ color: 'var(--success)' }}>▲</b> mieux et <b style={{ color: 'var(--danger)' }}>▼</b> moins bien que la moyenne de l'équipe, à partir de 10 % d'écart. Touche un titre de colonne pour trier, un nom pour ouvrir la fiche. Le numéro suit l'ordre affiché.</p>
+            <p>Âge moyen : selon le groupe habituel de chaque joueur, sans ceux dont la date de naissance manque.</p>
             {equipeChoisie !== 'tous' && <p><b>Groupe {equipeChoisie} :</b> matchs, notes, RPE et Footbar réalisés avec ce groupe, y compris par un joueur d'un autre groupe. Présences, charge et blessures restent celles de toute la saison du joueur.</p>}
             <p>Saison {labelSaison()}, joueurs non archivés. Matchs officiels = tous sauf la préparation. « — » : aucune donnée, le joueur n'entre pas dans la moyenne de la colonne. Le choix des matchs s'applique aux matchs, tirs, notes du coach et Footbar en match.</p>
           </div>
