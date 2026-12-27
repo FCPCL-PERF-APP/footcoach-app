@@ -13,6 +13,7 @@ const evs = [-30, -8, -1, 0.1, 2, 5].map((d, i) => ({ id: 'e' + i, type: i % 2 ?
 const J = [{ id: 'j1', nom: 'A', prenom: 'L', archive: false }, { id: 'j2', nom: 'B', prenom: 'M', archive: false }]
 const D = { evenements: evs, joueurs: J, joueurs_equipe: J, staff: [{ id: 's', nom: 'C', prenom: 'D', auth_id: 'u' }],
   match_live: [{ evenement_id: 'e3', statut: 'en_cours', faits: [], score_pour: 0, score_contre: 0 }], match_publications: [{ evenement_id: 'e5', compo: null, causerie: { causerie: 'x' } }], live_operateurs: [{ evenement_id: 'e3', joueur_id: 'j1' }],
+  championnat_matchs: [{ id: 'c1', saison: 2026, equipe: 'A', journee: 1, equipe_dom: 'X', equipe_ext: 'Y', score_dom: 2, score_ext: 1 }, { id: 'c2', saison: 2026, equipe: 'A', journee: 2, equipe_dom: 'Y', equipe_ext: 'X' }],
   stats_collectives: [{ evenement_id: 'e1', buts_marques: 1, buts_encaisses: 0, evenements: evs[1] }], convocations: [{ evenement_id: 'e3', joueur_id: 'j1', convoque: true }], presences: [], rpe: [{ joueur_id: 'j1', evenement_id: 'e2', difficulte: 3, evenements: evs[2], joueurs: J[0] }] }
 const q = t => { let one = false; const p = new Proxy({}, { get: (_, k) => k === 'then' ? (a, b) => Promise.resolve({ data: one ? (D[t] || [])[0] ?? null : D[t] || [], error: null, count: 0 }).then(a, b) : () => { if (/ingle$/.test(k)) one = true; return p } }); return p }
 vi.mock('./lib/supabase', () => ({ authHeaders: async () => ({}), supabase: { from: t => q(t), rpc: () => q('x'), removeChannel() {}, storage: { from: () => ({}) },
@@ -23,8 +24,8 @@ vi.mock('./hooks/useAuth', () => ({ AuthProvider: ({ children }) => children, us
 vi.mock('./hooks/usePush', () => ({ usePush: () => ({}) }))
 
 const PAGES = {
-  staff: ['/', '/calendrier', '/dashboard', '/calendrier-visuel', '/match-live/e3', '/stats/e3', '/match/e3', '/analyse', '/tableau-effectif', '/joueurs', '/joueurs/j1', '/joueurs/import', '/messages', '/rpe', '/footbar', '/charge-hebdo', '/staff', '/bilan-saison', '/classement', '/stats-matchs', '/presences-recap', '/correlation', '/calendrier-general', '/fun', '/search'],
-  joueur: ['/', '/calendrier', '/calendrier-visuel', '/match-live/e3', '/match-live/e5', '/mon-suivi', '/mon-bilan', '/ma-fiche', '/mes-objectifs', '/mes-badges', '/joueurs', '/messages', '/calendrier-general', '/fun'],
+  staff: ['/', '/calendrier', '/dashboard', '/calendrier-visuel', '/match-live/e3', '/stats/e3', '/match/e3', '/analyse', '/tableau-effectif', '/joueurs', '/joueurs/j1', '/joueurs/import', '/messages', '/rpe', '/footbar', '/charge-hebdo', '/staff', '/bilan-saison', '/classement', '/stats-matchs', '/presences-recap', '/correlation', '/calendrier-general', '/fun', '/search', '/championnat'],
+  joueur: ['/', '/calendrier', '/calendrier-visuel', '/match-live/e3', '/match-live/e5', '/mon-suivi', '/mon-bilan', '/ma-fiche', '/mes-objectifs', '/mes-badges', '/joueurs', '/messages', '/calendrier-general', '/fun', '/championnat'],
 }
 describe.each(['coach', 'adjoint', 'joueur'])('%s : les pages s\'affichent sans planter', role => {
   it.each(PAGES[role === 'joueur' ? 'joueur' : 'staff'])('%s', async chemin => {

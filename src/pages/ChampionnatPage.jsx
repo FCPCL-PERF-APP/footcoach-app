@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
+import { useEquipeVue } from '../hooks/useEquipeVue'
 import { bornesSaison, labelSaison } from '../lib/saison'
 import { Card, PageHeader, Button, Input, Spinner } from '../components/UI'
+import FiltreGroupe from '../components/FiltreGroupe'
 import { Trophy, Plus, X, Trash2, Pencil, ClipboardPaste } from 'lucide-react'
 import { joue, calculer, cle, analyserTexte } from '../lib/championnat'
 
@@ -19,7 +21,14 @@ function Forme({ forme }) {
   )
 }
 
+// Chaque équipe du club a sa poule. Changer d'équipe repart de zéro (journée, formulaire).
 export default function ChampionnatPage() {
+  const [vue, setVue] = useEquipeVue()
+  const equipe = vue === 'tous' ? 'A' : vue
+  return <ChampionnatEquipe key={equipe} equipe={equipe} filtre={<FiltreGroupe valeur={equipe} onChange={setVue} sansTous />} />
+}
+
+function ChampionnatEquipe({ equipe, filtre }) {
   const { isCoach, isAdjoint } = useAuth()
   const canEdit = isCoach || isAdjoint
   const saison = bornesSaison().year
@@ -39,8 +48,8 @@ export default function ChampionnatPage() {
 
   async function load() {
     const [{ data: m, error }, { data: cfg }] = await Promise.all([
-      supabase.from('championnat_matchs').select('*').eq('saison', saison).order('journee').order('date_match'),
-      supabase.from('championnat_config').select('notre_equipe').eq('saison', saison).maybeSingle(),
+      supabase.from('championnat_matchs').select('*').eq('saison', saison).eq('equipe', equipe).order('journee').order('date_match'),
+      supabase.from('championnat_config').select('notre_equipe').eq('saison', saison).eq('equipe', equipe).maybeSingle(),
     ])
     if (error) setErreur(error.message)
     setMatchs(m || [])
@@ -61,7 +70,7 @@ export default function ChampionnatPage() {
 
   async function changerNotreEquipe(nom) {
     setNotreEquipe(nom)
-    await supabase.from('championnat_config').upsert({ saison, notre_equipe: nom || null }, { onConflict: 'saison' })
+    await supabase.from('championnat_config').upsert({ saison, equipe, notre_equipe: nom || null }, { onConflict: 'saison,equipe' })
   }
 
   async function enregistrer() {
@@ -72,7 +81,7 @@ export default function ChampionnatPage() {
     const se = form.score_ext === '' ? null : parseInt(form.score_ext, 10)
     if ((sd === null) !== (se === null)) { setErreur('Renseigne les deux scores, ou aucun.'); return }
     setSaving(true); setErreur('')
-    const row = { saison, journee: j, date_match: form.date_match || null, equipe_dom: form.equipe_dom.trim(), equipe_ext: form.equipe_ext.trim(), score_dom: sd, score_ext: se }
+    const row = { saison, equipe, journee: j, date_match: form.date_match || null, equipe_dom: form.equipe_dom.trim(), equipe_ext: form.equipe_ext.trim(), score_dom: sd, score_ext: se }
     const { error } = form.id
       ? await supabase.from('championnat_matchs').update(row).eq('id', form.id)
       : await supabase.from('championnat_matchs').insert(row)
@@ -114,7 +123,7 @@ export default function ChampionnatPage() {
     const date = imp.date || null
     const nouveaux = [], maj = []
     for (const r of apercu.detail) {
-      const base = { saison, journee: j, equipe_dom: r.dom, equipe_ext: r.ext, score_dom: r.sd, score_ext: r.se }
+      const base = { saison, equipe, journee: j, equipe_dom: r.dom, equipe_ext: r.ext, score_dom: r.sd, score_ext: r.se }
       if (date) base.date_match = date
       if (r.existant) maj.push({ id: r.existant.id, ...base }); else nouveaux.push(base)
     }
@@ -142,7 +151,7 @@ export default function ChampionnatPage() {
   const dateFr = d => d ? new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'Date à définir'
   const estNous = nom => notreEquipe && nom === notreEquipe
 
-  if (loading) return <div style={{ padding: 12 }}><Spinner /></div>
+  if (loading) return <div style={{ padding: 12 }}>{filtre}<Spinner /></div>
 
   const TH = { padding: '6px 4px', fontSize: 10, color: 'var(--text-muted)', fontWeight: 600, textAlign: 'center' }
   const TD = { padding: '7px 4px', fontSize: 12, textAlign: 'center' }
@@ -158,7 +167,8 @@ export default function ChampionnatPage() {
           </div>
         ) : null}
       />
-      <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: -8, marginBottom: 10 }}>Saison {labelSaison()}</p>
+      <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: -8, marginBottom: 10 }}>Équipe {equipe} · saison {labelSaison()}</p>
+      {filtre}
 
       {erreur && !form && !imp && <p style={{ fontSize: 12, color: 'var(--danger)', marginBottom: 8 }}>{erreur}</p>}
 
@@ -247,7 +257,7 @@ export default function ChampionnatPage() {
 
       {matchs.length === 0 ? (
         <Card><p style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: 16 }}>
-          Aucun match saisi pour l'instant.{canEdit ? ' Ajoute les matchs de la poule avec le bouton « Match ».' : ''}
+          Aucun match saisi pour l'équipe {equipe}.{canEdit ? ' Ajoute les matchs de sa poule avec les boutons « Importer » ou « Match ».' : ''}
         </p></Card>
       ) : tab === 'classement' ? (
         <>
