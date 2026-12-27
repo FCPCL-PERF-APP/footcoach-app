@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { PageHeader, IconTile } from '../components/UI'
 import { THEME, CAT_COLORS } from '../theme'
-import { BarChart3, Trophy, Award, TrendingUp, Scale, TrendingDown, Smartphone, Download, ChevronRight, CalendarDays, Table2 } from 'lucide-react'
+import { BarChart3, Trophy, Award, TrendingUp, Smartphone, Download, ChevronRight, CalendarDays, Table2 } from 'lucide-react'
 
 const ANALYSES = [
   { path: '/tableau-effectif', icon: Table2, cat: 'teal', label: "Tableau de l'effectif", desc: 'Toutes les stats de tous les joueurs, avec les moyennes de l\'équipe' },
@@ -11,8 +11,6 @@ const ANALYSES = [
   { path: '/bilan-saison',    icon: Trophy, cat: 'amber', label: 'Bilan de saison',         desc: 'Trophées individuels et stats collectives de la saison' },
   { path: '/classement',      icon: Award, cat: 'gold', label: 'Classements',             desc: 'Buteurs, passeurs, temps de jeu, distance...' },
   { path: '/charge-hebdo',    icon: TrendingUp, cat: 'rose', label: 'Charge hebdomadaire',     desc: "RPE et charge d'entraînement sur 12 semaines" },
-  { path: '/comparatif',      icon: Scale, cat: 'violet', label: 'Comparatif joueurs',      desc: 'Comparer deux joueurs sur RPE et Footbar' },
-  { path: '/correlation',     icon: TrendingDown, cat: 'purple', label: 'Corrélation RPE / Perf.', desc: 'Lien entre charge perçue et résultats' },
   // Réservés au coach principal (outils d'administration, pas de la consultation) —
   // masqués pour les autres coachs (adjoint/gardien/préparateur) plutôt que de les
   // laisser cliquer sur un lien qui les renvoie à l'accueil.

@@ -30,8 +30,9 @@ function Jauge({ label, n, d }) {
 
 // État des lieux des retours joueurs (RPE, Footbar) : dernier événement joué (collecte
 // en cours jusqu'au début de l'événement suivant), événements précédents (clos) et
-// assiduité de chaque joueur sur 30 jours.
-export default function SuiviRetoursCard() {
+// assiduité de chaque joueur sur 30 jours. `compact` (Agenda) : une ligne à déplier.
+export default function SuiviRetoursCard({ compact = false }) {
+  const [ouvert, setOuvert] = useState(!compact)
   const navigate = useNavigate()
   const [donnees, setDonnees] = useState(null)
   const [voirTout, setVoirTout] = useState(false)
@@ -87,7 +88,7 @@ export default function SuiviRetoursCard() {
     }
   }
 
-  if (!donnees) return <Card><Spinner /></Card>
+  if (!donnees) return compact ? null : <Card><Spinner /></Card>
   if (donnees.erreur) return null
   const { bilans, assid } = donnees
   if (!bilans.length) return null
@@ -98,9 +99,25 @@ export default function SuiviRetoursCard() {
 
   return (
     <Card style={{ marginBottom: 14 }}>
-      <p style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-        <ClipboardCheck size={15} color={'var(--primary)'} /> Suivi des retours joueurs
-      </p>
+      {compact ? (
+        <button onClick={() => setOuvert(o => !o)} aria-expanded={ouvert} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: 0, marginBottom: ouvert ? 10 : 0, border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)' }}>
+          <ClipboardCheck size={18} color={'var(--primary)'} style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: 'block', fontSize: 13, fontWeight: 700 }}>
+              RPE <span style={{ color: couleurTaux(pct(dernier.rpe, dernier.attendus)) }}>{dernier.rpe}/{dernier.attendus}</span>
+              {' · '}Footbar <span style={{ color: couleurTaux(pct(dernier.foot, dernier.attendus)) }}>{dernier.foot}/{dernier.attendus}</span>
+            </span>
+            <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{dernier.ev.titre} · {date(dernier.ev)}</span>
+          </span>
+          <span style={{ fontSize: 11, color: 'var(--primary)', fontWeight: 600, whiteSpace: 'nowrap' }}>{ouvert ? 'Fermer' : 'Voir et relancer'}</span>
+          {ouvert ? <ChevronDown size={15} color={'var(--primary)'} /> : <ChevronRight size={15} color={'var(--primary)'} />}
+        </button>
+      ) : (
+        <p style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <ClipboardCheck size={15} color={'var(--primary)'} /> Suivi des retours joueurs
+        </p>
+      )}
+      {ouvert && (<>
 
       {/* Dernier événement */}
       <div style={{ background: 'var(--bg-secondary)', borderRadius: 12, padding: 10, marginBottom: 10 }}>
@@ -164,6 +181,7 @@ export default function SuiviRetoursCard() {
           )}
         </>
       )}
+      </>)}
     </Card>
   )
 }

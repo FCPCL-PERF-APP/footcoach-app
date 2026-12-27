@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase, authHeaders } from '../lib/supabase'
 import { resumeTab } from '../lib/tirsAuBut'
 import { etatsMatchs, libelleMatch } from '../lib/matchJoueur'
+import SuiviRetoursCard from '../components/SuiviRetoursCard'
 import { savePresenceOrQueue, flushQueue, getQueueCount } from '../lib/offlineQueue'
 import { useAuth } from '../hooks/useAuth'
 import { avecJoueurs } from '../lib/joueursEquipe'
@@ -12,7 +13,7 @@ import { format, parseISO, isAfter } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import {
   CalendarDays, CalendarRange, ClipboardList, Repeat, Plus, X, Pencil, Trash2, MapPin, Clock, Send, Hourglass,
-  CheckCircle2, RefreshCw, XCircle, Bandage, BarChart3, Heart, Radio, Copy,
+  CheckCircle2, RefreshCw, XCircle, Bandage, Heart, Radio, Copy,
   Swords, Footprints, History, WifiOff, Save, Check, Circle, Eye, EyeOff, Info
 } from 'lucide-react'
 
@@ -234,6 +235,9 @@ export default function CalendrierPage() {
           </button>}
         </div>
       </div>
+
+      {/* Staff : RPE et Footbar du dernier événement, à relancer sans quitter l'Agenda */}
+      {(isCoach || isAdjoint) && <SuiviRetoursCard compact />}
 
       {/* Filtres type */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
@@ -642,9 +646,9 @@ function EventCard({ ev, isCoach, isAdjoint, isJoueur, navigate, past = false, p
           )}
           {isStaff && ev.type === 'match' && <Button size="sm" onClick={() => navigate(`/convocations/${ev.id}`)}><Send size={11} color={CAT_COLORS.blue.color} style={{ marginRight: 4, verticalAlign: -2 }} />Convocations</Button>}
           <Button size="sm" onClick={() => navigate(`/presences/${ev.id}`)}><CheckCircle2 size={11} color={'var(--success)'} style={{ marginRight: 4, verticalAlign: -2 }} />Présences</Button>
-          {ev.type === 'match' && <Button size="sm" onClick={() => navigate(`/stats/${ev.id}`)}><BarChart3 size={11} color={CAT_COLORS.purple.color} style={{ marginRight: 4, verticalAlign: -2 }} />Stats</Button>}
-          <Button size="sm" onClick={() => navigate(`/rpe?event=${ev.id}`)}><Heart size={11} color={CAT_COLORS.rose.color} style={{ marginRight: 4, verticalAlign: -2 }} />RPE</Button>
-          <Button size="sm" onClick={() => navigate(`/footbar?event=${ev.id}`)}><Radio size={11} color={CAT_COLORS.orange.color} style={{ marginRight: 4, verticalAlign: -2 }} />Footbar</Button>
+          {/* Match : stats, RPE et Footbar s'ouvrent depuis la Feuille de match. */}
+          {ev.type !== 'match' && <Button size="sm" onClick={() => navigate(`/rpe?event=${ev.id}`)}><Heart size={11} color={CAT_COLORS.rose.color} style={{ marginRight: 4, verticalAlign: -2 }} />RPE</Button>}
+          {ev.type !== 'match' && <Button size="sm" onClick={() => navigate(`/footbar?event=${ev.id}`)}><Radio size={11} color={CAT_COLORS.orange.color} style={{ marginRight: 4, verticalAlign: -2 }} />Footbar</Button>}
           {isCoach && <Button size="sm" onClick={() => onDuplicate(ev)}><Copy size={11} color={CAT_COLORS.slate.color} style={{ marginRight: 4, verticalAlign: -2 }} />Dupliquer</Button>}
         </div>
       )}

@@ -8,7 +8,7 @@ import { THEME } from '../theme'
 import { format, parseISO, startOfMonth, endOfMonth, eachDayOfInterval,
          isSameDay, isSameMonth, isToday, addMonths, subMonths } from 'date-fns'
 import { fr } from 'date-fns/locale'
-import { ClipboardList, List, ChevronLeft, ChevronRight, MapPin, Clock, Send, BarChart3, Heart, Swords, Footprints, Plus } from 'lucide-react'
+import { ClipboardList, List, ChevronLeft, ChevronRight, MapPin, Clock, Send, Heart, Swords, Footprints, Plus } from 'lucide-react'
 
 const TYPE_COLORS = { match: 'var(--primary)', seance: 'var(--success)' }
 const RES_COULEUR = { V: 'var(--success)', N: 'var(--warning)', D: 'var(--danger)' }
@@ -217,11 +217,7 @@ export default function CalendrierVisuelPage() {
                     <button onClick={() => navigate(`/convocations/${ev.id}`)}
                       style={{ padding: '5px 10px', borderRadius: 8, border: '0.5px solid var(--border)', background: 'transparent', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}><Send size={11} /> Convoquer</button>
                   )}
-                  {isStaff && ev.type === 'match' && (
-                    <button onClick={() => navigate(`/stats/${ev.id}`)}
-                      style={{ padding: '5px 10px', borderRadius: 8, border: '0.5px solid var(--border)', background: 'transparent', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}><BarChart3 size={11} /> Stats</button>
-                  )}
-                  {isStaff && (
+                  {isStaff && ev.type !== 'match' && (
                     <button onClick={() => navigate(`/rpe?event=${ev.id}`)}
                       style={{ padding: '5px 10px', borderRadius: 8, border: '0.5px solid var(--border)', background: 'transparent', fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}><Heart size={11} /> RPE</button>
                   )}
