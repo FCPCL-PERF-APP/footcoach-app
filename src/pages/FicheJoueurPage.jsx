@@ -340,6 +340,7 @@ export default function FicheJoueurPage() {
       const data = await res.json()
       if (data.success) {
         setInviteResult({ success: true, message: `Invitation envoyée à ${inviteEmail}` })
+        setJoueur(p => ({ ...p, email: inviteEmail.trim().toLowerCase() })) // enregistré par le serveur
         setShowInvite(false)
         setInviteEmail('')
       } else {

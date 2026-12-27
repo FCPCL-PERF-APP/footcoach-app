@@ -8,7 +8,8 @@ export default async function handler(req, res) {
   const user = await requireCoach(req, supabase)
   if (!user) return res.status(403).json({ error: 'Réservé au coach' })
 
-  const { email, joueurId, nom, prenom } = req.body
+  const { joueurId, nom, prenom } = req.body
+  const email = (req.body.email || '').trim().toLowerCase()
   if (!email || !joueurId) return res.status(400).json({ error: 'Email et joueurId requis' })
 
   try {
@@ -33,6 +34,8 @@ export default async function handler(req, res) {
           redirectTo: `${appUrl}/set-password`
         })
         if (resetError) throw resetError
+        // La connexion retrouve la fiche par l'e-mail : il doit y figurer.
+        await supabase.from('joueurs').update({ email }).eq('id', joueurId)
         return res.status(200).json({ success: true, mode: 'reset' })
       }
       throw error
@@ -41,7 +44,7 @@ export default async function handler(req, res) {
     // Lie le compte auth au joueur
     if (data?.user?.id) {
       await supabase.from('joueurs')
-        .update({ auth_id: data.user.id })
+        .update({ auth_id: data.user.id, email })
         .eq('id', joueurId)
     }
 

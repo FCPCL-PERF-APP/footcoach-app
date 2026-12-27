@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { associerColonnes, lireGroupe, cleJoueur } from '../lib/importJoueurs'
 import { Card, PageHeader, Button, Spinner } from '../components/UI'
 import { THEME } from '../theme'
 import { ArrowLeft, Upload, FolderOpen, ClipboardList, Link2, AlertTriangle, Check, PartyPopper, ArrowRight } from 'lucide-react'
@@ -54,28 +55,7 @@ export default function ImportJoueursPage() {
         setHeaders(headers)
         setCsvData(rows)
         // Auto-mapping intelligent
-        const autoMap = {}
-        const matchWords = {
-          nom: ['nom','name','lastname','surname'],
-          prenom: ['prenom','prénom','firstname','first'],
-          poste: ['poste','position','pos'],
-          numero: ['numero','numéro','num','number','n°'],
-          groupe: ['groupe','group','pole','pôle','equipe'],
-          date_naissance: ['naissance','birth','dob','né','date'],
-          licence: ['licence','license'],
-          pied: ['pied','foot'],
-          telephone: ['tel','phone','mobile','portable'],
-          email: ['mail','email'],
-          taille: ['taille','height','cm'],
-          poids: ['poids','weight','kg'],
-        }
-        for (const [dbKey, words] of Object.entries(matchWords)) {
-          const found = headers.find(h =>
-            words.some(w => h.toLowerCase().includes(w))
-          )
-          if (found) autoMap[dbKey] = found
-        }
-        setMapping(autoMap)
+        setMapping(associerColonnes(headers))
         setStep(2)
       } catch {
         setError('Erreur de lecture du fichier.')
@@ -90,7 +70,13 @@ export default function ImportJoueursPage() {
       return
     }
     setImporting(true)
+    setError('')
+    // Joueurs déjà inscrits (archivés compris) : ignorés, pour pouvoir relancer un import.
+    const { data: existants, error: errLecture } = await supabase.from('joueurs').select('nom, prenom')
+    if (errLecture) { setError('Lecture de l\'effectif impossible : ' + errLecture.message); setImporting(false); return }
+    const connus = new Set((existants || []).map(cleJoueur))
     let success = 0, errors = 0
+    const doublons = [], sansGroupe = []
 
     for (const row of csvData) {
       const rowObj = {}
@@ -115,15 +101,18 @@ export default function ImportJoueursPage() {
       }
 
       if (!joueur.nom || !joueur.prenom) { errors++; continue }
-      if (!joueur.groupe) joueur.groupe = 'A'
+      const cle = cleJoueur(joueur)
+      if (connus.has(cle)) { doublons.push(`${joueur.nom} ${joueur.prenom}`); continue }
+      const groupe = lireGroupe(joueur.groupe)
+      joueur.groupe = groupe || 'A'
 
       const { error } = await supabase.from('joueurs').insert(joueur)
       if (error) errors++
-      else success++
+      else { success++; connus.add(cle); if (!groupe) sansGroupe.push(`${joueur.nom} ${joueur.prenom}`) }
     }
 
     setImporting(false)
-    setResult({ success, errors, total: csvData.length })
+    setResult({ success, errors, doublons, sansGroupe, total: csvData.length })
     setStep(3)
   }
 
@@ -238,6 +227,8 @@ export default function ImportJoueursPage() {
                 <div style={{ fontSize: 11, color: result.errors > 0 ? 'var(--danger)' : 'var(--text-secondary)' }}>Erreurs</div>
               </div>
             </div>
+            {result.doublons.length > 0 && <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10 }}>Déjà inscrits, non ajoutés : {result.doublons.join(', ')}</p>}
+            {result.sansGroupe.length > 0 && <p style={{ fontSize: 12, color: 'var(--warning)', marginBottom: 10 }}>Groupe non reconnu, mis en A : {result.sansGroupe.join(', ')}</p>}
             <div style={{ display: 'flex', gap: 8 }}>
               <Button style={{ flex: 1 }} onClick={() => { setStep(1); setCsvData([]); setHeaders([]); setMapping({}); setResult(null) }}>
                 Nouvel import
