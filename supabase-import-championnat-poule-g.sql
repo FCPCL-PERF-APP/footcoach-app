@@ -2,6 +2,7 @@
 -- Ligue de Bretagne (« Calendriers-R3-2026-2027-2.pdf », pages 31 à 35).
 -- Complète championnat_matchs : ajoute les matchs absents, remet la bonne journée, remplit
 -- les dates vides. Ne touche ni aux scores, ni aux dates déjà saisies (matchs reportés).
+-- Équipe A uniquement (cf. supabase-championnat-equipes.sql).
 -- Si un match existant n'est pas reconnu ou est en double, rien n'est modifié. Relançable.
 BEGIN;
 
@@ -146,7 +147,7 @@ CREATE TEMP TABLE deja ON COMMIT DROP AS
   FROM championnat_matchs m LEFT JOIN cal c
     ON  trim(regexp_replace(translate(lower(m.equipe_dom), 'àâäéèêëîïôöùûüç', 'aaaeeeeiioouuuc'), '[^a-z0-9]+', ' ', 'g')) = trim(regexp_replace(lower(c.dom), '[^a-z0-9]+', ' ', 'g'))
     AND trim(regexp_replace(translate(lower(m.equipe_ext), 'àâäéèêëîïôöùûüç', 'aaaeeeeiioouuuc'), '[^a-z0-9]+', ' ', 'g')) = trim(regexp_replace(lower(c.ext), '[^a-z0-9]+', ' ', 'g'))
-  WHERE m.saison = 2026;
+  WHERE m.saison = 2026 AND m.equipe = 'A';
 
 DO $$
 DECLARE t text;
@@ -161,8 +162,8 @@ UPDATE championnat_matchs m SET journee = d.journee, date_match = coalesce(m.dat
 FROM deja d WHERE d.id = m.id AND (m.journee <> d.journee OR m.date_match IS NULL);
 
 -- Les nouveaux matchs reprennent l'écriture des noms déjà utilisée dans l'appli.
-INSERT INTO championnat_matchs (saison, journee, date_match, equipe_dom, equipe_ext)
-SELECT 2026, c.journee, c.date_match, coalesce(a.nom, c.dom), coalesce(b.nom, c.ext)
+INSERT INTO championnat_matchs (saison, equipe, journee, date_match, equipe_dom, equipe_ext)
+SELECT 2026, 'A', c.journee, c.date_match, coalesce(a.nom, c.dom), coalesce(b.nom, c.ext)
 FROM cal c
 LEFT JOIN (SELECT dom AS cle, min(nom) AS nom FROM (SELECT dom, equipe_dom AS nom FROM deja UNION SELECT ext, equipe_ext FROM deja) x GROUP BY dom) a ON a.cle = c.dom
 LEFT JOIN (SELECT dom AS cle, min(nom) AS nom FROM (SELECT dom, equipe_dom AS nom FROM deja UNION SELECT ext, equipe_ext FROM deja) x GROUP BY dom) b ON b.cle = c.ext
@@ -170,8 +171,6 @@ WHERE NOT EXISTS (SELECT 1 FROM deja d WHERE d.dom = c.dom AND d.ext = c.ext);
 
 COMMIT;
 
--- Vérification : 132 matchs, 12 équipes, 22 journées ; « joues » = matchs avec un score
-SELECT count(*) AS matchs, (SELECT count(DISTINCT e) FROM (SELECT equipe_dom e FROM championnat_matchs WHERE saison = 2026 UNION SELECT equipe_ext FROM championnat_matchs WHERE saison = 2026) x) AS equipes,
-  count(DISTINCT journee) AS journees, count(score_dom) AS joues,
-  count(*) FILTER (WHERE date_match < current_date AND score_dom IS NULL) AS scores_manquants
-FROM championnat_matchs WHERE saison = 2026;
+-- Vérification : 132 matchs pour A, B et C ; scores inchangés (60 pour l'équipe A au 27/12/2026)
+SELECT equipe, count(*) AS matchs, count(DISTINCT journee) AS journees, count(score_dom) AS scores_saisis
+FROM championnat_matchs WHERE saison = 2026 GROUP BY equipe ORDER BY equipe;
