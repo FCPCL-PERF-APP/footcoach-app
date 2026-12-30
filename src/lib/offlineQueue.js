@@ -78,16 +78,6 @@ export async function upsertOrQueue(table, payload, onConflict) {
   }
 }
 
-// presences a désormais une contrainte d'unicité (evenement_id, joueur_id) — cf.
-// supabase-offline-upsert-motif.sql — donc un simple upsert suffit, plus besoin du
-// delete-puis-insert (ou insert-puis-nettoyage) utilisé avant que cette contrainte
-// n'existe.
-export async function savePresenceOrQueue(evenementId, joueurId, statut, motif) {
-  return upsertOrQueue('presences',
-    { evenement_id: evenementId, joueur_id: joueurId, statut, motif: motif || null },
-    'evenement_id,joueur_id')
-}
-
 async function flushOne(item) {
   if (item.type === 'presence') {
     // Items en attente depuis avant le passage à l'upsert générique (compat ascendante).

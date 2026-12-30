@@ -31,7 +31,7 @@ export default async function handler(req, res) {
     const rdvStr = rdvHeure ? ` · RDV ${rdvHeure}${rdvLieu ? ` à ${rdvLieu}` : ''}` : ''
     const result = await sendPushToSubscriptions(webpush, supabase, authIds, {
       title: `📢 Convocation — ${eventTitre}`,
-      body: `${eventDate}${rdvStr}. Confirme ta présence dans l'app.`,
+      body: `${eventDate}${rdvStr}. Confirme ta présence sur SportEasy.`,
       url: '/calendrier',
       tag: 'convocation'
     })

@@ -9,7 +9,7 @@ import { libelleMatch } from '../lib/matchJoueur'
 import { compterPresences } from '../lib/agendaDetails'
 import { useDetailsAgenda } from '../hooks/useDetailsAgenda'
 import SuiviRetoursCard from '../components/SuiviRetoursCard'
-import { savePresenceOrQueue, flushQueue, getQueueCount } from '../lib/offlineQueue'
+import { flushQueue, getQueueCount } from '../lib/offlineQueue'
 import { useAuth } from '../hooks/useAuth'
 import { avecJoueurs } from '../lib/joueursEquipe'
 import { Card, Badge, Button, Input, Select, Spinner, Textarea } from '../components/UI'
@@ -65,8 +65,8 @@ export default function CalendrierPage() {
       .then(({ data }) => setMesConvocations(new Set((data || []).map(c => c.evenement_id))), () => {})
   }, [joueurId])
 
-  // Synchronise les présences saisies hors-ligne (ex: au stade, en zone blanche) dès
-  // que la page se charge, en plus du flush automatique déclenché au retour réseau.
+  // Envoie les présences encore en attente sur ce téléphone, saisies hors-ligne du temps où
+  // les joueurs répondaient ici.
   useEffect(() => {
     if (!isJoueur) return
     flushQueue('presences').then(() => setQueueCount(getQueueCount('presences')))
@@ -658,157 +658,52 @@ function EventCard({ ev, details, majDetails, isCoach, isAdjoint, isJoueur, navi
   )
 }
 
+// Statut du joueur, en lecture seule : les réponses se font sur SportEasy, le staff reporte
+// ici qui était présent.
+const STATUTS_JOUEUR = {
+  present:   { label: 'Présent',   icon: CheckCircle2, bg: 'var(--success-bg)', color: 'var(--success)' },
+  exterieur: { label: 'Extérieur', icon: RefreshCw,    bg: 'var(--primary-bg)', color: 'var(--primary)' },
+  absent:    { label: 'Absent',    icon: XCircle,      bg: 'var(--danger-bg)',  color: 'var(--danger)' },
+  blesse:    { label: 'Blessé',    icon: Bandage,      bg: 'var(--warning-bg)', color: 'var(--warning)' },
+}
+
 function JoueurEventActions({ ev, navigate, profile, convoque, details, majDetails }) {
-  const loading = !details?.maPresence
-  const statut = details?.maPresence?.statut || null
-  const motif = details?.maPresence?.motif || ''
-  const majPresence = champs => majDetails(ev.id, { maPresence: { statut, motif, ...champs } })
-  const [saving, setSaving] = useState(false)
-  const [wasQueued, setWasQueued] = useState(false)
+  if (!details?.maPresence) return <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>Chargement...</p>
+  const { statut, motif } = details.maPresence
+  const s = STATUTS_JOUEUR[statut]
+  const Icone = s?.icon
 
-  async function handleStatut(newStatut) {
-    if (!profile?.id) return
-    setSaving(true)
-    setWasQueued(false)
-    const newMotif = newStatut === 'absent' ? motif : ''
-    let result
-    try {
-      result = await savePresenceOrQueue(ev.id, profile.id, newStatut, newMotif)
-    } catch (err) {
-      setSaving(false)
-      alert('Erreur lors de la mise à jour de ta présence : ' + err.message)
-      return
-    }
-    majPresence({ statut: newStatut, motif: newMotif })
-    setWasQueued(result.queued)
-    // Hors-ligne : pas la peine d'appeler l'API, elle échouerait de toute façon — le
-    // coach sera notifié dès que la présence sera synchronisée normalement.
-    if (!result.queued) {
-      try {
-        await fetch('/api/notif-presence-resume', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-          body: JSON.stringify({ eventId: ev.id })
-        })
-      } catch (err) { console.error(err) }
-    }
-    setSaving(false)
-    if (result.queued) setTimeout(() => setWasQueued(false), 4000)
-  }
-
-  // Édition du motif seule (pas un changement de statut) : ne redéclenche pas la
-  // notification push au coach à chaque fois que le joueur retouche le texte — il a
-  // déjà été notifié de l'absence elle-même via handleStatut('absent').
-  async function saveMotifOnly() {
-    if (!profile?.id || statut !== 'absent') return
-    try {
-      await savePresenceOrQueue(ev.id, profile.id, 'absent', motif)
-    } catch (err) {
-      console.error('Erreur enregistrement motif:', err)
-    }
-  }
-
-  const isMatch = ev.type === 'match'
-
-  // Statuts selon le type d'événement — le code couleur reste la source d'info
-  // principale (vert/bleu/rouge/orange), l'icône vient en renfort visuel.
-  const STATUTS_SEANCE = [
-    { key: 'present',   label: 'Présent',   icon: CheckCircle2, bg: 'var(--success-bg)', color: 'var(--success)', border: 'var(--success)' },
-    { key: 'exterieur', label: 'Extérieur', icon: RefreshCw,    bg: 'var(--primary-bg)', color: 'var(--primary)', border: 'var(--primary)' },
-    { key: 'absent',    label: 'Absent',    icon: XCircle,      bg: 'var(--danger-bg)',  color: 'var(--danger)',  border: 'var(--danger)' },
-    { key: 'blesse',    label: 'Blessé',    icon: Bandage,      bg: 'var(--warning-bg)', color: 'var(--warning)',     border: 'var(--warning)' },
-  ]
-  const STATUTS_MATCH = [
-    { key: 'present', label: 'Présent', icon: CheckCircle2, bg: 'var(--success-bg)', color: 'var(--success)', border: 'var(--success)' },
-    { key: 'absent',  label: 'Absent',  icon: XCircle,      bg: 'var(--danger-bg)',  color: 'var(--danger)',  border: 'var(--danger)' },
-    { key: 'blesse',  label: 'Blessé',  icon: Bandage,      bg: 'var(--warning-bg)', color: 'var(--warning)',     border: 'var(--warning)' },
-  ]
-
-  const STATUTS = isMatch ? STATUTS_MATCH : STATUTS_SEANCE
-
-  // Sur un match, seuls les joueurs convoqués remplissent RPE/Footbar — la disponibilité
-  // déclarée avant sélection ne suffit pas.
-  const peutRemplir = (statut === 'present' || statut === 'exterieur') && (!isMatch || convoque === true)
-  const estEmpêche = statut === 'absent' || statut === 'blesse'
-  // Match pas encore décidé par le coach, ou joueur non retenu
-  const enAttenteSelection = isMatch && convoque !== true
+  // RPE, Footbar et forme : le jour même ou après, sauf absent ou blessé, et seulement pour
+  // les convoqués d'un match. N'attend pas que le staff ait reporté les présences.
+  const finDuJour = new Date(); finDuJour.setHours(23, 59, 59, 999)
+  const peutRemplir = parseISO(ev.date_heure) <= finDuJour && statut !== 'absent' && statut !== 'blesse'
+    && (ev.type !== 'match' || convoque === true)
 
   return (
     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '0.5px solid var(--bg-secondary)' }}>
-      <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-        {isMatch ? (convoque === true ? 'Ma présence au match :' : 'Ma disponibilité pour ce match :') : 'Ma présence à l\'entraînement :'}
-      </p>
-
-      {wasQueued && (
-        <div style={{ background: 'var(--warning-bg)', borderRadius: 8, padding: '6px 10px', marginBottom: 8, fontSize: 11, color: 'var(--warning)', textAlign: 'center', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
-          <WifiOff size={12} /> Pas de réseau — sera synchronisé automatiquement
-        </div>
-      )}
-
-      {loading ? <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>Chargement...</p> : (
-        <div style={{ display: 'flex', gap: 5, marginBottom: 10, flexWrap: isMatch ? 'nowrap' : 'wrap' }}>
-          {STATUTS.map(s => (
-            <button key={s.key} onClick={() => handleStatut(s.key)} disabled={saving} style={{
-              flex: 1, padding: '7px 4px', borderRadius: 8, fontSize: isMatch ? 10 : 11,
-              border: `1.5px solid ${statut === s.key ? s.border : 'var(--border)'}`,
-              background: statut === s.key ? s.bg : 'transparent',
-              color: statut === s.key ? s.color : 'var(--text-muted)',
-              fontWeight: statut === s.key ? 600 : 400,
-              cursor: saving ? 'not-allowed' : 'pointer', transition: 'all .15s',
-              whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4
-            }}><s.icon size={isMatch ? 11 : 12} /> {s.label}</button>
-          ))}
-        </div>
-      )}
-
-      {/* Extérieur info */}
-      {statut === 'exterieur' && (
-        <div style={{ background: 'var(--primary-bg)', borderRadius: 8, padding: '6px 10px', marginBottom: 8, fontSize: 11, color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: 5 }}>
-          <RefreshCw size={12} /> Entraînement extérieur — RPE et Footbar disponibles
-        </div>
-      )}
-
-      {/* Bloqué si absent/blessé */}
-      {estEmpêche && (
-        <div style={{ background: statut === 'blesse' ? 'var(--warning-bg)' : 'var(--danger-bg)', borderRadius: 8, padding: '7px 10px', fontSize: 11,
-          color: statut === 'blesse' ? 'var(--warning)' : 'var(--danger)', display: 'flex', alignItems: 'center', gap: 5 }}>
-          {statut === 'blesse' ? <><Bandage size={12} /> Tu es blessé — pas de RPE ni Footbar requis.</> : <><XCircle size={12} /> Tu es absent — pas de RPE ni Footbar requis.</>}
-        </div>
-      )}
-
-      {/* Motif optionnel de l'absence, à destination du coach */}
-      {statut === 'absent' && (
-        <input value={motif} onChange={e => majPresence({ motif: e.target.value })}
-          onBlur={saveMotifOnly}
-          placeholder="Motif (optionnel)..."
-          style={{ width: '100%', marginTop: 6, padding: '6px 10px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 11, outline: 'none', boxSizing: 'border-box', background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
-      )}
-
-      {/* Disponible mais pas encore convoqué/retenu par le coach */}
-      {!estEmpêche && enAttenteSelection && (statut === 'present' || statut === 'exterieur') && (
-        <div style={{ background: 'var(--bg-secondary)', borderRadius: 8, padding: '7px 10px', fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-          <Hourglass size={12} /> En attente de la sélection du coach — RPE et Footbar débloqués si tu es convoqué.
-        </div>
-      )}
-
-      {/* Bouton RPE + Footbar si présent/extérieur et (séance, ou match + convoqué) */}
-      {peutRemplir && (
-        <button onClick={() => navigate('/mon-suivi')}
-          style={{ width: '100%', padding: '7px 4px', borderRadius: 8, fontSize: 11, border: '0.5px solid var(--border)', background: 'transparent', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-          <Heart size={12} color={CAT_COLORS.rose.color} /> RPE / <Radio size={12} color={CAT_COLORS.orange.color} /> Footbar
-        </button>
-      )}
-
-      {/* Statut de forme avant la séance/le match (uniquement si éligible RPE/Footbar) */}
-      {peutRemplir && (
-        <FormeWidget evenementId={ev.id} joueurId={profile?.id} forme={details?.forme || null}
-          setForme={forme => majDetails(ev.id, { forme })} />
-      )}
-
-      {/* Pas encore répondu */}
-      {!statut && !loading && (
-        <p style={{ fontSize: 10, color: 'var(--text-muted)', textAlign: 'center', marginTop: 4 }}>
-          {isMatch ? 'Indique ta disponibilité pour ce match' : 'Indique ta présence pour accéder au RPE et Footbar'}
+      {s ? (
+        <p style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          Ma présence :
+          <span style={{ background: s.bg, color: s.color, fontWeight: 600, borderRadius: 20, padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <Icone size={12} /> {s.label}
+          </span>
+          {statut === 'absent' && motif && <span style={{ color: 'var(--text-muted)' }}>{motif}</span>}
         </p>
+      ) : (
+        <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          {parseISO(ev.date_heure) < new Date() ? 'Présence pas encore reportée par le staff.' : 'Réponds sur SportEasy : le staff reporte ensuite ta présence ici.'}
+        </p>
+      )}
+
+      {peutRemplir && (
+        <>
+          <button onClick={() => navigate('/mon-suivi')}
+            style={{ width: '100%', marginTop: 8, padding: '7px 4px', borderRadius: 8, fontSize: 11, border: '0.5px solid var(--border)', background: 'transparent', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+            <Heart size={12} color={CAT_COLORS.rose.color} /> RPE / <Radio size={12} color={CAT_COLORS.orange.color} /> Footbar
+          </button>
+          <FormeWidget evenementId={ev.id} joueurId={profile?.id} forme={details.forme || null}
+            setForme={forme => majDetails(ev.id, { forme })} />
+        </>
       )}
     </div>
   )

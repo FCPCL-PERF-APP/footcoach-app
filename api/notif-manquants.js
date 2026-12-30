@@ -28,8 +28,8 @@ const MESSAGES = {
     tag: 'footbar-rappel'
   }),
   presence: (eventTitre) => ({
-    title: '❓ Confirme ta présence',
-    body: `Le coach attend ta réponse pour ${eventTitre}.`,
+    title: '❓ Seras-tu présent ?',
+    body: `Le coach attend ta réponse sur SportEasy pour ${eventTitre}.`,
     url: '/calendrier',
     tag: 'presence-rappel'
   })

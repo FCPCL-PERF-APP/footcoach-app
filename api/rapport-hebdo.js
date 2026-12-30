@@ -79,7 +79,7 @@ export default async function handler(req, res) {
 
     // Récupère les coachs/admins du club (le schéma push_subscriptions n'a pas de
     // colonne user_role/subscription — mêmes colonnes que partout ailleurs : user_id/
-    // endpoint/p256dh/auth, cf. notif-presence-resume.js)
+    // endpoint/p256dh/auth)
     const { data: coachs } = await supabase.from('staff').select('auth_id')
       .in('role', ['coach', 'admin']).not('auth_id', 'is', null)
     const coachIds = (coachs || []).map(c => c.auth_id)
