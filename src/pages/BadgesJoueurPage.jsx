@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { debutSaisonJoueur } from '../lib/debutSaison'
 import { useAuth } from '../hooks/useAuth'
 import { Card, PageHeader, Spinner } from '../components/UI'
 import { THEME } from '../theme'
@@ -48,12 +49,14 @@ export default function BadgesJoueurPage() {
       { data: rpe },
       { data: pastEvents },
       { data: convocs },
+      deb,
     ] = await Promise.all([
       supabase.from('presences').select('evenement_id, statut, evenements(type,date_heure)').eq('joueur_id', joueurId),
       supabase.from('stats_match').select('buts, passes_decisives, titulaire, evenements(match_type)').eq('joueur_id', joueurId),
       supabase.from('rpe').select('evenement_id, created_at').eq('joueur_id', joueurId).order('created_at', { ascending: false }),
       supabase.from('evenements').select('id, type').lte('date_heure', new Date().toISOString()).order('date_heure', { ascending: true }),
       supabase.from('convocations').select('evenement_id').eq('joueur_id', joueurId).eq('convoque', true),
+      debutSaisonJoueur(joueurId),
     ])
 
     // Calcul série présences — un joueur peut déclarer sa disponibilité pour un
@@ -76,9 +79,9 @@ export default function BadgesJoueurPage() {
 
     // Stats match (officiels seulement)
     const officiels = (statsMatch || []).filter(s => s.evenements?.match_type !== 'preparation')
-    const totalButs = officiels.reduce((s, r) => s + (r.buts || 0), 0)
-    const totalPD = officiels.reduce((s, r) => s + (r.passes_decisives || 0), 0)
-    const totalMatchs = officiels.length
+    const totalButs = officiels.reduce((s, r) => s + (r.buts || 0), deb.buts)
+    const totalPD = officiels.reduce((s, r) => s + (r.passes_decisives || 0), deb.passes)
+    const totalMatchs = officiels.length + deb.matchs
     const titularisations = officiels.filter(s => s.titulaire).length
 
     // Série RPE consécutive : parcourt les événements passés dans l'ordre chronologique

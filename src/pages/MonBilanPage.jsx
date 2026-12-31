@@ -7,6 +7,8 @@ import { THEME } from '../theme'
 import { Award, ChevronRight, Trophy, Swords, Heart, Calendar, Radio, Target, CheckCircle2, RefreshCw, Bandage, XCircle } from 'lucide-react'
 import { computePresenceBreakdown } from '../lib/presenceStats'
 import { bornesSaison, labelSaison } from '../lib/saison'
+import { debutSaisonJoueur } from '../lib/debutSaison'
+import NoteDebutSaison from '../components/NoteDebutSaison'
 import TirsAuButJoueur from '../components/TirsAuButJoueur'
 import MesNotes from '../components/MesNotes'
 import OngletsEspace from '../components/OngletsEspace'
@@ -40,6 +42,7 @@ export default function MonBilanPage() {
       { data: presData },
       { data: footData },
       { data: objectifsData },
+      deb,
     ] = await Promise.all([
       supabase.from('joueurs').select('*').eq('id', profile.id).single(),
       supabase.from('stats_match').select('*, evenements!inner(titre,date_heure)').eq('joueur_id', profile.id)
@@ -51,20 +54,22 @@ export default function MonBilanPage() {
       supabase.from('footbar').select('distance_km, sprint_max, sprints, evenements!inner(date_heure)').eq('joueur_id', profile.id)
         .gte('evenements.date_heure', debut).lte('evenements.date_heure', fin),
       supabase.from('objectifs').select('*').eq('joueur_id', profile.id),
+      debutSaisonJoueur(profile.id),
     ])
 
     setJoueur(j)
 
     // Stats match
-    const totalMatchs = statsData?.length || 0
-    const totalButs = (statsData || []).reduce((s, r) => s + (r.buts || 0), 0)
-    const totalPD = (statsData || []).reduce((s, r) => s + (r.passes_decisives || 0), 0)
+    const nbDetailles = statsData?.length || 0
+    const totalMatchs = nbDetailles + deb.matchs
+    const totalButs = (statsData || []).reduce((s, r) => s + (r.buts || 0), deb.buts)
+    const totalPD = (statsData || []).reduce((s, r) => s + (r.passes_decisives || 0), deb.passes)
     const totalMin = (statsData || []).reduce((s, r) => s + (r.temps_jeu || 0), 0)
     // La note du coach est subjective et réservée à son usage — remplacée ici par le
     // temps de jeu moyen par match, un indicateur objectif utile au joueur.
-    const tempsMoyMin = totalMatchs ? Math.round(totalMin / totalMatchs) : '—'
+    const tempsMoyMin = nbDetailles ? Math.round(totalMin / nbDetailles) : '—'
     const titulaire = (statsData || []).filter(s => s.titulaire).length
-    const cartons = (statsData || []).filter(s => s.carton_jaune).length
+    const cartons = (statsData || []).filter(s => s.carton_jaune).length + deb.jaunes
 
     // RPE
     const rpeVals = (rpeData || []).map(r => {
@@ -92,7 +97,7 @@ export default function MonBilanPage() {
     const objTotal = (objectifsData || []).length
 
     setStats({
-      totalMatchs, totalButs, totalPD, totalMin, tempsMoyMin, titulaire, cartons,
+      matchsDebut: deb.matchs, totalMatchs, totalButs, totalPD, totalMin, tempsMoyMin, titulaire, cartons,
       rpeMoy, motivMoy, nbRpe: rpeData?.length || 0,
       presence: presBreakdown,
       tauxPresence: presBreakdown.tauxEngagement ?? 0,
@@ -142,6 +147,7 @@ export default function MonBilanPage() {
 
       {/* STATS MATCH */}
       <p style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.5px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 5 }}><Swords size={11} /> Statistiques match</p>
+      <NoteDebutSaison matchs={stats?.matchsDebut} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 14 }}>
         {[
           { label: 'Matchs joués', value: stats?.totalMatchs, color: 'var(--primary)' },

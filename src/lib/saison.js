@@ -12,3 +12,10 @@ export function labelSaison(now = new Date()) {
   const { year } = bornesSaison(now)
   return `${year}/${year + 1}`
 }
+
+// Additionne les lignes du bilan de début de saison (voir debutSaison.js) ; zéros sans bilan.
+export function totauxDebut(lignes) {
+  const t = { matchs: 0, buts: 0, passes: 0, jaunes: 0, rouges: 0 }
+  for (const l of lignes || []) for (const k in t) t[k] += l[k] || 0
+  return t
+}

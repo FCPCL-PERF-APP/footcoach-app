@@ -8,6 +8,7 @@ import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import { computePresenceBreakdown } from '../lib/presenceStats'
 import { labelSaison, bornesSaison } from '../lib/saison'
+import { debutSaisonJoueur } from '../lib/debutSaison'
 
 export default function ExportFicheJoueurPage() {
   const { id } = useParams()
@@ -33,6 +34,7 @@ export default function ExportFicheJoueurPage() {
       { data: blessures },
       { data: objJoueur },
       { data: presences },
+      deb,
     ] = await Promise.all([
       supabase.from('joueurs').select('*').eq('id', id).single(),
       supabase.from('stats_match').select('*, evenements!inner(match_type, date_heure)').eq('joueur_id', id)
@@ -42,12 +44,13 @@ export default function ExportFicheJoueurPage() {
       supabase.from('objectifs_joueur').select('*').eq('joueur_id', id).maybeSingle(),
       supabase.from('presences').select('statut, evenements!inner(type, date_heure)').eq('joueur_id', id)
         .gte('evenements.date_heure', debut).lte('evenements.date_heure', fin),
+      debutSaisonJoueur(id),
     ])
 
     // Calculs stats
     const officiels = (stats || []).filter(s => s.evenements?.match_type !== 'preparation')
-    const totalButs = officiels.reduce((s,r) => s+(r.buts||0), 0)
-    const totalPD = officiels.reduce((s,r) => s+(r.passes_decisives||0), 0)
+    const totalButs = officiels.reduce((s,r) => s+(r.buts||0), deb.buts)
+    const totalPD = officiels.reduce((s,r) => s+(r.passes_decisives||0), deb.passes)
     const titularisations = officiels.filter(s => s.titulaire).length
     const tempsVals = officiels.map(s => s.temps_jeu).filter(v => v > 0)
     const tempsMoy = tempsVals.length ? Math.round(tempsVals.reduce((a,b) => a+b,0)/tempsVals.length) : 0
@@ -65,7 +68,7 @@ export default function ExportFicheJoueurPage() {
     const presSeances = (presences || []).filter(p => p.evenements?.type === 'seance')
     const tauxPres = computePresenceBreakdown(presSeances).tauxEngagement ?? 0
 
-    setData({ joueur, officiels, totalButs, totalPD, titularisations, tempsMoy, noteMoy, rpeMoy, tauxPres, blessures: blessures||[], objJoueur, nbRpe: (rpe||[]).length })
+    setData({ joueur, nbMatchs: officiels.length + deb.matchs, totalButs, totalPD, titularisations, tempsMoy, noteMoy, rpeMoy, tauxPres, blessures: blessures||[], objJoueur, nbRpe: (rpe||[]).length })
     setLoading(false)
   }
 
@@ -76,7 +79,7 @@ export default function ExportFicheJoueurPage() {
   if (loading) return <div style={{ padding: 12 }}><Spinner /></div>
   if (!data) return null
 
-  const { joueur, officiels, totalButs, totalPD, titularisations, tempsMoy, noteMoy, rpeMoy, tauxPres, blessures, objJoueur } = data
+  const { joueur, nbMatchs, totalButs, totalPD, titularisations, tempsMoy, noteMoy, rpeMoy, tauxPres, blessures, objJoueur } = data
 
   return (
     <>
@@ -117,7 +120,7 @@ export default function ExportFicheJoueurPage() {
           <h2 style={{ fontSize: 15, fontWeight: 700, color: '#1A3A6B', marginBottom: 12, paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>⚽ Statistiques saison</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10 }}>
             {[
-              ['Matchs joués', officiels.length],
+              ['Matchs joués', nbMatchs],
               ['Titularisations', titularisations],
               ['Buts', totalButs],
               ['Passes déc.', totalPD],

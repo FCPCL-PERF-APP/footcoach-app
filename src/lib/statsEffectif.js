@@ -7,6 +7,7 @@ import { chargesDepuisRpe, indicateursJoueur, intensiteRpe } from './charge'
 import { computePresenceBreakdown } from './presenceStats'
 import { noteSur10 } from './feuilleMatch'
 import { attendus } from './suiviRetours'
+import { totauxDebut } from './saison'
 import { GROUPES_SENIORS, groupeHabituel, groupeSurEvenement } from './groupes'
 
 const JOUR = 24 * 60 * 60 * 1000
@@ -198,6 +199,9 @@ export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, main
   const seance = e => e.type === 'seance'
 
   const stats = parJoueur(garder(d.stats, match))
+  // Bilan de début de saison : des matchs de championnat, connus seulement en total.
+  const debuts = parJoueur(['tous', 'officiels', 'championnat'].includes(filtreMatch)
+    ? (d.debuts || []).filter(l => equipe === 'tous' || l.equipe === equipe) : [])
   const convocs = parJoueur(garder(d.convocations, match).filter(c => c.convoque !== false))
   const notes = parJoueur(garder(d.notesCoach, match))
   const footM = parJoueur(garder(d.footbar, match))
@@ -230,15 +234,16 @@ export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, main
   }
 
   const joueurs = (d.joueurs || []).filter(j => equipe === 'tous' || groupeHabituel(j) === equipe
-    || stats(j.id).length || convocs(j.id).length || rpe(j.id).length || footM(j.id).length || footE(j.id).length
+    || stats(j.id).length || debuts(j.id).length || convocs(j.id).length || rpe(j.id).length || footM(j.id).length || footE(j.id).length
     || (d.presences || []).some(p => p.joueur_id === j.id && p.groupe === equipe && ev.get(p.evenement_id)?.type === 'seance'))
 
   return joueurs.map(j => {
     const s = stats(j.id), n = notes(j.id), r = rpe(j.id), b = blessures(j.id), fo = forme(j.id)
-    const aJoue = s.length > 0
-    const compte = v => (aJoue ? v : null)
+    const deb = totauxDebut(debuts(j.id))
+    const compte = v => (s.length ? v : null) // connu seulement match par match
+    const total = v => (s.length + deb.matchs ? v : null)
     const temps = positifs(s.map(x => x.temps_jeu))
-    const buts = somme(s.map(x => x.buts)), passes = somme(s.map(x => x.passes_decisives))
+    const buts = somme(s.map(x => x.buts)) + deb.buts, passes = somme(s.map(x => x.passes_decisives)) + deb.passes
     // Ratio par 90 min : seulement les matchs dont le temps de jeu est connu.
     const avecTemps = s.filter(x => Number(x.temps_jeu) > 0)
     const penM = somme(s.map(x => x.penaltys_marques)), penT = penM + somme(s.map(x => x.penaltys_rates))
@@ -260,15 +265,15 @@ export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, main
       blesse: b.some(x => !x.date_retour_effective),
       valeurs: {
         convocs: convocs(j.id).length,
-        matchs: s.length,
+        matchs: s.length + deb.matchs,
         titu: compte(s.filter(x => x.titulaire).length),
         rempl: compte(s.filter(x => !x.titulaire).length),
         tpsTotal: temps.length ? somme(temps) : null,
         tpsMoy: moyenne(temps),
-        buts: compte(buts), passes: compte(passes), butsPasses: compte(buts + passes),
+        buts: total(buts), passes: total(passes), butsPasses: total(buts + passes),
         decisif90: avecTemps.length ? (somme(avecTemps.map(x => x.buts)) + somme(avecTemps.map(x => x.passes_decisives))) / somme(temps) * 90 : null,
-        jaunes: compte(s.filter(x => x.carton_jaune).length),
-        rouges: compte(s.filter(x => x.carton_rouge).length),
+        jaunes: total(s.filter(x => x.carton_jaune).length + deb.jaunes),
+        rouges: total(s.filter(x => x.carton_rouge).length + deb.rouges),
         penMarques: penT ? penM : null, penTires: penT || null,
         tabMarques: tabJ.length ? tabM : null, tabTires: tabJ.length || null,
         tirsPct: tire ? pct(penM + tabM, penT + tabJ.length) : null,

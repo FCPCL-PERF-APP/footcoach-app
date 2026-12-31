@@ -12,6 +12,7 @@ const iso = j => new Date(Date.now() + j * 864e5).toISOString()
 const evs = [-30, -8, -1, 0.1, 2, 5].map((d, i) => ({ id: 'e' + i, type: i % 2 ? 'match' : 'seance', titre: 'Ev' + i, date_heure: iso(d), domicile: true, match_type: 'championnat', equipe: i === 5 ? 'B' : 'A' }))
 const J = [{ id: 'j1', nom: 'A', prenom: 'L', archive: false }, { id: 'j2', nom: 'B', prenom: 'M', archive: false }]
 const D = { evenements: evs, joueurs: J, joueurs_equipe: J, staff: [{ id: 's', nom: 'C', prenom: 'D', auth_id: 'u' }],
+  stats_debut_saison: [{ joueur_id: 'j1', equipe: 'C', matchs: 5, buts: 2, passes: 1, jaunes: 1, rouges: 0 }],
   match_live: [{ evenement_id: 'e3', statut: 'en_cours', faits: [], score_pour: 0, score_contre: 0 }], match_publications: [{ evenement_id: 'e5', compo: null, causerie: { causerie: 'x' } }], live_operateurs: [{ evenement_id: 'e3', joueur_id: 'j1' }],
   championnat_matchs: [{ id: 'c1', saison: 2026, equipe: 'A', journee: 1, equipe_dom: 'X', equipe_ext: 'Y', score_dom: 2, score_ext: 1 }, { id: 'c2', saison: 2026, equipe: 'A', journee: 2, equipe_dom: 'Y', equipe_ext: 'X' }],
   stats_collectives: [{ evenement_id: 'e1', buts_marques: 1, buts_encaisses: 0, evenements: evs[1] }], convocations: [{ evenement_id: 'e3', joueur_id: 'j1', convoque: true }], presences: [], rpe: [{ joueur_id: 'j1', evenement_id: 'e2', difficulte: 3, evenements: evs[2], joueurs: J[0] }] }

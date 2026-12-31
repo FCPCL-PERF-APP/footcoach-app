@@ -168,3 +168,28 @@ describe('filtre par équipe', () => {
     expect(Object.keys(pour('tous'))).toEqual(['a', 'b', 'c'])
   })
 })
+
+describe('bilan de début de saison (totaux SportEasy)', () => {
+  const debuts = [
+    { joueur_id: 'a', equipe: 'C', matchs: 4, buts: 3, passes: 2, jaunes: 1, rouges: 0 },
+    { joueur_id: 'a', equipe: 'D', matchs: 1, buts: 1, passes: 0, jaunes: 0, rouges: 0 },
+    { joueur_id: 'z', equipe: 'D', matchs: 6, buts: 0, passes: 1, jaunes: 0, rouges: 1 },
+  ]
+  const lignes = opts => Object.fromEntries(lignesEffectif({ ...donnees, debuts }, { debutSaison, maintenant, ...opts }).map(l => [l.joueur.id, l.valeurs]))
+
+  it("s'ajoute aux totaux sans toucher aux moyennes ni aux titularisations", () => {
+    const { a } = lignes(), sans = calcul().a.valeurs
+    expect(a).toMatchObject({ matchs: 7, buts: 6, passes: 3, butsPasses: 9, jaunes: 2, titu: 1, rempl: 1 })
+    expect([a.tpsMoy, a.note, a.decisif90]).toEqual([sans.tpsMoy, sans.note, sans.decisif90])
+  })
+  it('joueur connu seulement par le bilan : titularisations et temps de jeu inconnus, pas zéro', () => {
+    expect(lignes().z).toMatchObject({ matchs: 6, buts: 0, passes: 1, rouges: 1, titu: null, rempl: null, tpsTotal: null })
+  })
+  it('ne compte que pour son équipe, et jamais en coupe ou en préparation', () => {
+    const d = lignes({ equipe: 'D' })
+    expect(d.a).toMatchObject({ matchs: 1, buts: 1 })
+    expect(d.z.matchs).toBe(6)
+    expect(lignes({ filtreMatch: 'coupe' }).z.matchs).toBe(0)
+    expect(lignes({ filtreMatch: 'championnat' }).z.matchs).toBe(6)
+  })
+})

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
+import { debutSaisonJoueur } from '../lib/debutSaison'
 import { bornesSaison } from '../lib/saison'
 import { computePresenceBreakdown } from '../lib/presenceStats'
 import { Card, PageHeader, Spinner } from '../components/UI'
@@ -50,12 +51,13 @@ export default function ComparatifJoueursPage() {
 
   async function loadJoueurData(id, setter, currentRef) {
     setLoading(true)
-    const [{ data: j }, { data: rpe }, { data: foot }, { data: stats }, { data: pres }] = await Promise.all([
+    const [{ data: j }, { data: rpe }, { data: foot }, { data: stats }, { data: pres }, deb] = await Promise.all([
       supabase.from('joueurs').select('*').eq('id', id).single(),
       supabase.from('rpe').select('*').eq('joueur_id', id).in('evenement_id', idsSaison).order('created_at', { ascending: false }).limit(20),
       supabase.from('footbar').select('*').eq('joueur_id', id).in('evenement_id', idsSaison).order('created_at', { ascending: false }).limit(20),
       supabase.from('stats_match').select('*, evenements(match_type)').eq('joueur_id', id).in('evenement_id', idsSaison).order('created_at', { ascending: false }).limit(20),
       supabase.from('presences').select('statut').eq('joueur_id', id).in('evenement_id', idsSaison),
+      debutSaisonJoueur(id),
     ])
 
     // Moyennes RPE
@@ -74,8 +76,8 @@ export default function ComparatifJoueursPage() {
 
     // Stats match (matchs officiels seulement, comme ClassementButeursPage/DashboardStatsPage)
     const officiels = (stats || []).filter(s => s.evenements?.match_type !== 'preparation')
-    const totalButs = officiels.reduce((s,r) => s+(r.buts||0), 0)
-    const totalPD = officiels.reduce((s,r) => s+(r.passes_decisives||0), 0)
+    const totalButs = officiels.reduce((s,r) => s+(r.buts||0), deb.buts)
+    const totalPD = officiels.reduce((s,r) => s+(r.passes_decisives||0), deb.passes)
     const noteMoy = officiels.length ? parseFloat((officiels.reduce((s,r) => s+(r.note||0),0)/officiels.length).toFixed(1)) : null
     const minMoy = officiels.length ? parseFloat((officiels.reduce((s,r) => s+(r.temps_jeu||0),0)/officiels.length).toFixed(0)) : null
 
@@ -85,7 +87,7 @@ export default function ComparatifJoueursPage() {
     // Un autre joueur a été sélectionné pendant le chargement : cette réponse est
     // obsolète, on l'ignore pour ne pas écraser l'affichage du joueur actuellement choisi.
     if (currentRef.current !== id) return
-    setter({ joueur: j, rpeMoyennes, footMoyennes, totalButs, totalPD, noteMoy, minMoy, tauxPresence: tauxEngagement, nbMatchs: officiels.length })
+    setter({ joueur: j, rpeMoyennes, footMoyennes, totalButs, totalPD, noteMoy, minMoy, tauxPresence: tauxEngagement, nbMatchs: officiels.length + deb.matchs })
     setLoading(false)
   }
 

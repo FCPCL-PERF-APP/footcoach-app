@@ -3,6 +3,9 @@ import { useParams, useNavigate, Navigate } from 'react-router-dom'
 import MaSemaineCard from '../components/MaSemaineCard'
 import TirsAuButJoueur from '../components/TirsAuButJoueur'
 import { supabase, authHeaders } from '../lib/supabase'
+import { debutSaisonJoueur } from '../lib/debutSaison'
+import { totauxDebut } from '../lib/saison'
+import NoteDebutSaison from '../components/NoteDebutSaison'
 import { validateFile } from '../lib/upload'
 import { useAuth } from '../hooks/useAuth'
 import { Card, Button, Input, Select, Spinner, Avatar } from '../components/UI'
@@ -80,6 +83,7 @@ export default function FicheJoueurPage() {
   const [rpeHistory, setRpeHistory] = useState([])
   const [footHistory, setFootHistory] = useState([])
   const [statsHistory, setStatsHistory] = useState([])
+  const [debutSaison, setDebutSaison] = useState(totauxDebut())
   const [objJoueurData, setObjJoueurData] = useState(null)
   const [bilanForm, setBilanForm] = useState({})
   const [savingBilan, setSavingBilan] = useState(false)
@@ -114,7 +118,7 @@ export default function FicheJoueurPage() {
   async function loadAll() {
     setLoading(true)
     const [{ data: j }, { data: rpe }, { data: foot }, { data: stats },
-           { data: t }, { data: poids }, { data: comms }, { data: bless }, { data: obj }, { data: objJoueur }, { data: pres }] = await Promise.all([
+           { data: t }, { data: poids }, { data: comms }, { data: bless }, { data: obj }, { data: objJoueur }, { data: pres }, deb] = await Promise.all([
       supabase.from('joueurs').select('*').eq('id', id).single(),
       supabase.from('rpe').select('*, evenements(titre,type,date_heure)').eq('joueur_id', id).order('created_at', { ascending: false }).limit(10),
       // Sans limite : les moyennes (match / entraînement) portent sur toute la saison ;
@@ -133,6 +137,7 @@ export default function FicheJoueurPage() {
       supabase.from('objectifs').select('*').eq('joueur_id', id).order('created_at', { ascending: false }),
       supabase.from('objectifs_joueur').select('*').eq('joueur_id', id).maybeSingle(),
       supabase.from('presences').select('statut, evenements(type)').eq('joueur_id', id),
+      debutSaisonJoueur(id),
     ])
     if (idRef.current !== id) return
     setJoueur(j)
@@ -140,6 +145,7 @@ export default function FicheJoueurPage() {
     setRpeHistory(rpe || [])
     setFootHistory(foot || [])
     setStatsHistory(stats || [])
+    setDebutSaison(deb)
     setTests(t || [])
     setPoidsHistory(poids || [])
     setCommentaires(comms || [])
@@ -371,8 +377,9 @@ export default function FicheJoueurPage() {
   // Matchs officiels seulement (hors préparation), comme ClassementButeursPage/
   // DashboardStatsPage/BadgesJoueurPage/ComparatifJoueursPage
   const statsOfficielles = statsHistory.filter(s => s.evenements?.match_type !== 'preparation')
-  const totalButs = statsOfficielles.reduce((s, r) => s + (r.buts || 0), 0)
-  const totalPD = statsOfficielles.reduce((s, r) => s + (r.passes_decisives || 0), 0)
+  const totalButs = statsOfficielles.reduce((s, r) => s + (r.buts || 0), debutSaison.buts)
+  const totalPD = statsOfficielles.reduce((s, r) => s + (r.passes_decisives || 0), debutSaison.passes)
+  const nbMatchs = statsOfficielles.length + debutSaison.matchs
   // Seuls les matchs notés comptent : un match sans note ne vaut pas 0.
   const notes = statsOfficielles.map(s => s.note).filter(n => n != null)
   const noteMoy = notes.length ? (notes.reduce((a, b) => a + b, 0) / notes.length).toFixed(1) : '—'
@@ -499,7 +506,7 @@ export default function FicheJoueurPage() {
 
       {/* Stats rapides */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 6, marginBottom: 14 }}>
-        {[['Matchs', statsOfficielles.length], ['Buts', totalButs], ['PD', totalPD], ['Note', noteMoy]].map(([l, v]) => (
+        {[['Matchs', nbMatchs], ['Buts', totalButs], ['PD', totalPD], ['Note', noteMoy]].map(([l, v]) => (
           <div key={l} style={{ background: 'var(--bg-card)', border: '0.5px solid var(--border)', borderRadius: 10, padding: 8, textAlign: 'center' }}>
             <div style={{ fontSize: 17, fontWeight: 700 }}>{v}</div>
             <div style={{ fontSize: 9, color: 'var(--text-muted)', marginTop: 2 }}>{l}</div>
@@ -830,13 +837,14 @@ export default function FicheJoueurPage() {
         <>
           {/* Stats enrichies */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 12 }}>
-            {[['Matchs',statsOfficielles.length],['Titu.',statsOfficielles.filter(s=>s.titulaire).length],['Rempl.',statsOfficielles.filter(s=>!s.titulaire).length],['Buts',totalButs],['PD',totalPD],['Note moy.',noteMoy],['Tps jeu moy.',statsOfficielles.filter(s=>s.temps_jeu>0).length ? Math.round(statsOfficielles.filter(s=>s.temps_jeu>0).reduce((a,b)=>a+b.temps_jeu,0)/statsOfficielles.filter(s=>s.temps_jeu>0).length)+"'" : '—'],['🟡',statsOfficielles.filter(s=>s.carton_jaune).length],['🔴',statsOfficielles.filter(s=>s.carton_rouge).length]].map(([l,v]) => (
+            {[['Matchs',nbMatchs],['Titu.',statsOfficielles.filter(s=>s.titulaire).length],['Rempl.',statsOfficielles.filter(s=>!s.titulaire).length],['Buts',totalButs],['PD',totalPD],['Note moy.',noteMoy],['Tps jeu moy.',statsOfficielles.filter(s=>s.temps_jeu>0).length ? Math.round(statsOfficielles.filter(s=>s.temps_jeu>0).reduce((a,b)=>a+b.temps_jeu,0)/statsOfficielles.filter(s=>s.temps_jeu>0).length)+"'" : '—'],['🟡',statsOfficielles.filter(s=>s.carton_jaune).length + debutSaison.jaunes],['🔴',statsOfficielles.filter(s=>s.carton_rouge).length + debutSaison.rouges]].map(([l,v]) => (
               <div key={l} style={{ background: '#fff', border: '0.5px solid var(--border)', borderRadius: 12, padding: 10, textAlign: 'center' }}>
                 <div style={{ fontSize: 18, fontWeight: 700 }}>{v}</div>
                 <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>{l}</div>
               </div>
             ))}
           </div>
+          <NoteDebutSaison matchs={debutSaison.matchs} />
           <TirsAuButJoueur joueurId={id} titre="Pénaltys et tirs au but — saison" />
           <Card>
             {statsHistory.length === 0

@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useEquipeVue } from '../hooks/useEquipeVue'
 import FiltreGroupe from '../components/FiltreGroupe'
 import { matchDeLEquipe } from '../lib/groupes'
+import { lireDebutSaison } from '../lib/debutSaison'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison } from '../lib/saison'
 import { Card, PageHeader, Spinner } from '../components/UI'
@@ -67,12 +68,13 @@ export default function ClassementButeursPage() {
       .gte('date_heure', debut).lte('date_heure', fin)
     const idsSaison = (eventsSaisonIds || []).map(e => e.id)
 
-    const [{ data: stats }, { data: footbar }, { data: joueurs }] = await Promise.all([
+    const [{ data: stats }, { data: footbar }, { data: joueurs }, { data: debuts }] = await Promise.all([
       toutLire(() => supabase.from('stats_match')
         .select('*, joueurs(id,nom,prenom,poste), evenements(match_type, equipe)').in('evenement_id', idsSaison)),
       toutLire(() => supabase.from('footbar')
         .select('joueur_id, distance_km, evenements(type, equipe)').in('evenement_id', idsSaison)),
       supabase.from('joueurs').select('id,nom,prenom,poste'),
+      lireDebutSaison(),
     ])
 
     if (n !== demande.current) return
@@ -84,9 +86,14 @@ export default function ClassementButeursPage() {
 
     // Agrégation par joueur
     const agg = {}
+    const ligne = id => (agg[id] ||= { joueur_id: id, ...jMap[id], buts: 0, pd: 0, titularisations: 0, tempsTotal: 0, nbMatchs: 0, tempsJeuVals: [] })
+    ;(debuts || []).filter(d => equipe === 'tous' || d.equipe === equipe).forEach(d => {
+      const l = ligne(d.joueur_id)
+      l.buts += d.buts; l.pd += d.passes; l.nbMatchs += d.matchs
+    })
     statsOfficiels.forEach(s => {
       const id = s.joueur_id
-      if (!agg[id]) agg[id] = { joueur_id: id, ...jMap[id], buts: 0, pd: 0, titularisations: 0, tempsTotal: 0, nbMatchs: 0, tempsJeuVals: [] }
+      ligne(id)
       agg[id].buts += s.buts || 0
       agg[id].pd += s.passes_decisives || 0
       if (s.titulaire) agg[id].titularisations++

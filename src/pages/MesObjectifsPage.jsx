@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { debutSaisonJoueur } from '../lib/debutSaison'
 import { useAuth } from '../hooks/useAuth'
 import { Card, PageHeader, Button, Spinner } from '../components/UI'
 import { THEME } from '../theme'
@@ -61,19 +62,20 @@ export default function MesObjectifsPage() {
     }
 
     // Charge les stats match
-    const { data: statsData } = await supabase
-      .from('stats_match')
-      .select('*')
-      .eq('joueur_id', profile.id)
+    const [{ data }, deb] = await Promise.all([
+      supabase.from('stats_match').select('*').eq('joueur_id', profile.id),
+      debutSaisonJoueur(profile.id),
+    ])
+    const statsData = data || []
 
-    if (statsData?.length) {
-      const nbMatchs = statsData.length
+    if (statsData.length + deb.matchs) {
+      const nbMatchs = statsData.length + deb.matchs
       const titulaire = statsData.filter(s => s.titulaire).length
       const remplacant = statsData.filter(s => !s.titulaire).length
-      const totalButs = statsData.reduce((s,r) => s+(r.buts||0), 0)
-      const totalPD = statsData.reduce((s,r) => s+(r.passes_decisives||0), 0)
-      const cartonsJ = statsData.filter(s => s.carton_jaune).length
-      const cartonsR = statsData.filter(s => s.carton_rouge).length
+      const totalButs = statsData.reduce((s,r) => s+(r.buts||0), deb.buts)
+      const totalPD = statsData.reduce((s,r) => s+(r.passes_decisives||0), deb.passes)
+      const cartonsJ = statsData.filter(s => s.carton_jaune).length + deb.jaunes
+      const cartonsR = statsData.filter(s => s.carton_rouge).length + deb.rouges
       const tempsJeu = statsData.map(s => s.temps_jeu).filter(v => v > 0)
       const tempsMoy = tempsJeu.length ? Math.round(tempsJeu.reduce((a,b) => a+b,0)/tempsJeu.length) : 0
       const notes = statsData.map(s => s.note).filter(v => v > 0)

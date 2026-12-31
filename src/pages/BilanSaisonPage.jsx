@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useEquipeVue } from '../hooks/useEquipeVue'
 import FiltreGroupe from '../components/FiltreGroupe'
 import { matchDeLEquipe, joueurDansEquipe } from '../lib/groupes'
+import { lireDebutSaison } from '../lib/debutSaison'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison } from '../lib/saison'
 import { Card, PageHeader, Spinner, BarChart } from '../components/UI'
@@ -61,6 +62,8 @@ export default function BilanSaisonPage() {
       { data: statsIndivRaw, error: e4 },
       { data: presencesRaw, error: e5 },
       { data: eventsRaw, error: e6 },
+      { data: debuts },
+      { data: joueurs },
     ] = await Promise.all([
       supabase.from('stats_collectives').select('*, evenements(titre,date_heure,match_type,equipe)').in('evenement_id', idsSaison).order('created_at', { ascending: true }),
       toutLire(() => supabase.from('rpe').select('*, joueurs(nom,prenom,groupe)').in('evenement_id', idsSaison).order('created_at', { ascending: false })),
@@ -71,6 +74,8 @@ export default function BilanSaisonPage() {
       toutLire(() => supabase.from('stats_match').select('*, joueurs(nom,prenom), evenements(match_type,equipe)').in('evenement_id', idsSaison).order('created_at', { ascending: false })),
       toutLire(() => supabase.from('presences').select('*, joueurs(nom,prenom,groupe)').in('evenement_id', idsSaison)),
       supabase.from('evenements').select('*').eq('type', 'match').gte('date_heure', debut).lte('date_heure', fin),
+      lireDebutSaison(),
+      supabase.from('joueurs').select('id, nom, prenom'),
     ])
     if (n !== demande.current) return
     const premiereErreur = e1 || e2 || e3 || e4 || e5 || e6
@@ -81,7 +86,13 @@ export default function BilanSaisonPage() {
     // Matchs : ceux de l'équipe choisie ; RPE et présences : ses joueurs habituels.
     const officiel = ev => ev?.match_type !== 'preparation' && matchDeLEquipe(ev, equipe)
     const matchStats = (matchStatsRaw || []).filter(s => officiel(s.evenements))
-    const statsIndiv = (statsIndivRaw || []).filter(s => officiel(s.evenements))
+    // Le bilan de début de saison compte dans les buteurs et passeurs, comme un match de plus.
+    const parId = new Map((joueurs || []).map(j => [j.id, j]))
+    const statsIndiv = [
+      ...(statsIndivRaw || []).filter(s => officiel(s.evenements)),
+      ...(debuts || []).filter(d => equipe === 'tous' || d.equipe === equipe)
+        .map(d => ({ joueurs: parId.get(d.joueur_id), buts: d.buts, passes_decisives: d.passes })),
+    ]
     const events = (eventsRaw || []).filter(officiel)
     const footData = (footRaw || []).filter(f => matchDeLEquipe(f.evenements, equipe))
     const rpeData = (rpeRaw || []).filter(r => joueurDansEquipe(r.joueurs, equipe))

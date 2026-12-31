@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { format } from 'date-fns'
 import { Table2, Download, ArrowUp, ArrowDown, Bandage } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { lireDebutSaison } from '../lib/debutSaison'
 import { toutLire } from '../lib/toutLire'
 import { bornesSaison, labelSaison } from '../lib/saison'
 import { toCSV, downloadCSV } from '../lib/csv'
@@ -51,6 +52,7 @@ export default function TableauEffectifPage() {
         evenements: supabase.from('evenements').select('id, type, match_type, equipe, date_heure, duree_min').gte('date_heure', debut).lte('date_heure', fin),
         convocations: lire('convocations', 'joueur_id, evenement_id, convoque'),
         stats: lire('stats_match', 'joueur_id, evenement_id, note, temps_jeu, buts, passes_decisives, titulaire, carton_jaune, carton_rouge, penaltys_marques, penaltys_rates'),
+        debuts: lireDebutSaison(),
         collectif: supabase.from('stats_collectives').select('evenement_id, tab_tireurs').not('tab_tireurs', 'is', null),
         notesCoach: lire('rpe_coach', 'joueur_id, evenement_id, note_globale, perf_individuelle, investissement, consignes, qualite_technique'),
         footbar: lire('footbar', 'joueur_id, evenement_id, distance_km, sprint_max, sprints, distance_hi, ballons_touches, nb_passes, nb_tirs'),
@@ -78,6 +80,7 @@ export default function TableauEffectifPage() {
   const postes = useMemo(() => [...new Set(lignes.map(l => l.joueur.poste).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')), [lignes])
 
   const visibles = trierLignes(poste === 'tous' ? lignes : lignes.filter(l => l.joueur.poste === poste), tri.cle, tri.desc)
+  const equipesDebut = [...new Set((donnees?.debuts || []).map(d => d.equipe))].filter(e => equipeChoisie === 'tous' || e === equipeChoisie).sort()
   const utilises = visibles.filter(l => l.valeurs.matchs > 0).length
   const synthesePoste = poste === 'tous' ? null : syntheseEffectif(visibles)
   const groupes = groupe === 'tout' ? GROUPES : GROUPES.filter(g => g.cle === groupe)
@@ -168,6 +171,12 @@ export default function TableauEffectifPage() {
           <p style={{ fontSize: 12, marginBottom: 8 }}>
             <b>{visibles.length}</b> joueur{visibles.length > 1 ? 's' : ''} dans la liste, dont <b>{utilises}</b> utilisé{utilises > 1 ? 's' : ''} en match{equipeChoisie === 'tous' ? '' : ` avec la ${equipeChoisie}`}
           </p>
+
+          {equipesDebut.length > 0 && !['coupe', 'preparation'].includes(filtreMatch) && (
+            <p style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 8 }}>
+              Équipe {equipesDebut.join(', ')} : matchs, buts, passes et cartons du début de saison repris de SportEasy, sans temps de jeu ni titularisations.
+            </p>
+          )}
 
           {/* Sur grand écran, le tableau déborde du cadre de l'appli pour montrer plus de colonnes. */}
           <div style={{ width: 'min(100vw - 24px, 1700px)', marginLeft: '50%', transform: 'translateX(-50%)' }}>
