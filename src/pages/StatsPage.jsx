@@ -9,6 +9,7 @@ import { exportCompoPDF } from '../utils/compoPDF'
 import { PHASES_BUT, statsCollectivesDepuisChrono, butsPassesParJoueur, cartonsParJoueur, tempsDeJeuParJoueur, penaltysParJoueur } from '../lib/chronologie'
 import RichTextarea from '../components/RichTextarea'
 import { htmlToPlainText } from '../lib/richText'
+import { libelleTitulaire } from '../lib/saison'
 import { tabPossible, tabReussis, resumeTab } from '../lib/tirsAuBut'
 import { noterPronostics } from '../lib/pronostics'
 import { diffChrono, appliquerDiff, contenuCauserie, nouvelId } from '../lib/suiviLive'
@@ -989,7 +990,7 @@ export default function StatsPage() {
                     <div>
                       <p style={{ fontSize: 12, fontWeight: 600 }}>{j?.nom} {j?.prenom}</p>
                       <p style={{ fontSize: 10, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                        {s.temps_jeu}min · {s.titulaire ? 'Titu.' : 'Rempl.'}
+                        {s.temps_jeu ?? '—'}min {libelleTitulaire(s)}
                         {s.carton_jaune && <span style={{ width: 8, height: 10, background: 'var(--warning)', borderRadius: 1, display: 'inline-block' }} />}
                         {s.carton_rouge && <span style={{ width: 8, height: 10, background: 'var(--danger)', borderRadius: 1, display: 'inline-block' }} />}
                       </p>

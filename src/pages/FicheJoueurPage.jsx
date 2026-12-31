@@ -4,7 +4,7 @@ import MaSemaineCard from '../components/MaSemaineCard'
 import TirsAuButJoueur from '../components/TirsAuButJoueur'
 import { supabase, authHeaders } from '../lib/supabase'
 import { debutSaisonJoueur } from '../lib/debutSaison'
-import { totauxDebut } from '../lib/saison'
+import { totauxDebut, titularisations, libelleTitulaire } from '../lib/saison'
 import NoteDebutSaison from '../components/NoteDebutSaison'
 import { validateFile } from '../lib/upload'
 import { useAuth } from '../hooks/useAuth'
@@ -377,6 +377,7 @@ export default function FicheJoueurPage() {
   // Matchs officiels seulement (hors préparation), comme ClassementButeursPage/
   // DashboardStatsPage/BadgesJoueurPage/ComparatifJoueursPage
   const statsOfficielles = statsHistory.filter(s => s.evenements?.match_type !== 'preparation')
+  const titu = titularisations(statsOfficielles)
   const totalButs = statsOfficielles.reduce((s, r) => s + (r.buts || 0), debutSaison.buts)
   const totalPD = statsOfficielles.reduce((s, r) => s + (r.passes_decisives || 0), debutSaison.passes)
   const nbMatchs = statsOfficielles.length + debutSaison.matchs
@@ -837,7 +838,7 @@ export default function FicheJoueurPage() {
         <>
           {/* Stats enrichies */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 12 }}>
-            {[['Matchs',nbMatchs],['Titu.',statsOfficielles.filter(s=>s.titulaire).length],['Rempl.',statsOfficielles.filter(s=>!s.titulaire).length],['Buts',totalButs],['PD',totalPD],['Note moy.',noteMoy],['Tps jeu moy.',statsOfficielles.filter(s=>s.temps_jeu>0).length ? Math.round(statsOfficielles.filter(s=>s.temps_jeu>0).reduce((a,b)=>a+b.temps_jeu,0)/statsOfficielles.filter(s=>s.temps_jeu>0).length)+"'" : '—'],['🟡',statsOfficielles.filter(s=>s.carton_jaune).length + debutSaison.jaunes],['🔴',statsOfficielles.filter(s=>s.carton_rouge).length + debutSaison.rouges]].map(([l,v]) => (
+            {[['Matchs',nbMatchs],['Titu.',titu.connus ? titu.titulaire : '—'],['Rempl.',titu.connus ? titu.remplacant : '—'],['Buts',totalButs],['PD',totalPD],['Note moy.',noteMoy],['Tps jeu moy.',statsOfficielles.filter(s=>s.temps_jeu>0).length ? Math.round(statsOfficielles.filter(s=>s.temps_jeu>0).reduce((a,b)=>a+b.temps_jeu,0)/statsOfficielles.filter(s=>s.temps_jeu>0).length)+"'" : '—'],['🟡',statsOfficielles.filter(s=>s.carton_jaune).length + debutSaison.jaunes],['🔴',statsOfficielles.filter(s=>s.carton_rouge).length + debutSaison.rouges]].map(([l,v]) => (
               <div key={l} style={{ background: '#fff', border: '0.5px solid var(--border)', borderRadius: 12, padding: 10, textAlign: 'center' }}>
                 <div style={{ fontSize: 18, fontWeight: 700 }}>{v}</div>
                 <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>{l}</div>
@@ -853,7 +854,7 @@ export default function FicheJoueurPage() {
                   <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '0.5px solid var(--bg-secondary)' }}>
                     <div>
                       <p style={{ fontSize: 12, fontWeight: 600 }}>{s.evenements?.titre}</p>
-                      <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{s.temps_jeu}min · {s.titulaire ? 'Titu.' : 'Rempl.'} {s.carton_jaune ? '🟡' : ''}{s.carton_rouge ? '🔴' : ''}</p>
+                      <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{s.temps_jeu ?? '—'}min {libelleTitulaire(s)} {s.carton_jaune ? '🟡' : ''}{s.carton_rouge ? '🔴' : ''}</p>
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <div style={{ textAlign: 'center' }}><div style={{ fontSize: 13, fontWeight: 700 }}>{s.note||'—'}</div><div style={{ fontSize: 9, color: 'var(--text-muted)' }}>Note</div></div>

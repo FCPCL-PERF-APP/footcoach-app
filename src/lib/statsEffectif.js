@@ -7,7 +7,7 @@ import { chargesDepuisRpe, indicateursJoueur, intensiteRpe } from './charge'
 import { computePresenceBreakdown } from './presenceStats'
 import { noteSur10 } from './feuilleMatch'
 import { attendus } from './suiviRetours'
-import { totauxDebut } from './saison'
+import { titularisations, totauxDebut } from './saison'
 import { GROUPES_SENIORS, groupeHabituel, groupeSurEvenement } from './groupes'
 
 const JOUR = 24 * 60 * 60 * 1000
@@ -240,7 +240,10 @@ export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, main
   return joueurs.map(j => {
     const s = stats(j.id), n = notes(j.id), r = rpe(j.id), b = blessures(j.id), fo = forme(j.id)
     const deb = totauxDebut(debuts(j.id))
-    const compte = v => (s.length ? v : null) // connu seulement match par match
+    // Bilan sans match compté : buts et passes de matchs détaillés par ailleurs (temps de jeu connu).
+    const complement = totauxDebut(debuts(j.id).filter(l => !l.matchs))
+    const titu = titularisations(s)
+    const compte = v => (titu.connus ? v : null) // connu seulement match par match
     const total = v => (s.length + deb.matchs ? v : null)
     const temps = positifs(s.map(x => x.temps_jeu))
     const buts = somme(s.map(x => x.buts)) + deb.buts, passes = somme(s.map(x => x.passes_decisives)) + deb.passes
@@ -266,12 +269,12 @@ export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, main
       valeurs: {
         convocs: convocs(j.id).length,
         matchs: s.length + deb.matchs,
-        titu: compte(s.filter(x => x.titulaire).length),
-        rempl: compte(s.filter(x => !x.titulaire).length),
+        titu: compte(titu.titulaire),
+        rempl: compte(titu.remplacant),
         tpsTotal: temps.length ? somme(temps) : null,
         tpsMoy: moyenne(temps),
         buts: total(buts), passes: total(passes), butsPasses: total(buts + passes),
-        decisif90: avecTemps.length ? (somme(avecTemps.map(x => x.buts)) + somme(avecTemps.map(x => x.passes_decisives))) / somme(temps) * 90 : null,
+        decisif90: avecTemps.length ? (somme(avecTemps.map(x => x.buts)) + somme(avecTemps.map(x => x.passes_decisives)) + complement.buts + complement.passes) / somme(temps) * 90 : null,
         jaunes: total(s.filter(x => x.carton_jaune).length + deb.jaunes),
         rouges: total(s.filter(x => x.carton_rouge).length + deb.rouges),
         penMarques: penT ? penM : null, penTires: penT || null,

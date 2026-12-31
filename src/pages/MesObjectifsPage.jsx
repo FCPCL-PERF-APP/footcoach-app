@@ -5,7 +5,7 @@ import { debutSaisonJoueur } from '../lib/debutSaison'
 import { useAuth } from '../hooks/useAuth'
 import { Card, PageHeader, Button, Spinner } from '../components/UI'
 import { THEME } from '../theme'
-import { labelSaison } from '../lib/saison'
+import { labelSaison, titularisations } from '../lib/saison'
 import {
   ArrowLeft, Target, ClipboardList, CheckCircle2, XCircle, MessageSquare,
   Dumbbell, Brain, Swords, Trophy, BarChart3, Save
@@ -70,8 +70,9 @@ export default function MesObjectifsPage() {
 
     if (statsData.length + deb.matchs) {
       const nbMatchs = statsData.length + deb.matchs
-      const titulaire = statsData.filter(s => s.titulaire).length
-      const remplacant = statsData.filter(s => !s.titulaire).length
+      const titu = titularisations(statsData)
+      const titulaire = titu.connus ? titu.titulaire : '—'
+      const remplacant = titu.connus ? titu.remplacant : '—'
       const totalButs = statsData.reduce((s,r) => s+(r.buts||0), deb.buts)
       const totalPD = statsData.reduce((s,r) => s+(r.passes_decisives||0), deb.passes)
       const cartonsJ = statsData.filter(s => s.carton_jaune).length + deb.jaunes

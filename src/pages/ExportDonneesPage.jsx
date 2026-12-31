@@ -72,7 +72,7 @@ export default function ExportDonneesPage() {
       s.evenements?.titre,
       s.evenements?.date_heure ? format(parseISO(s.evenements.date_heure), 'dd/MM/yyyy', { locale: fr }) : '',
       s.note, s.temps_jeu, s.buts, s.passes_decisives,
-      s.titulaire ? 'Oui' : 'Non',
+      s.titulaire == null ? '' : s.titulaire ? 'Oui' : 'Non',
       s.carton_jaune ? 'Oui' : 'Non',
       s.carton_rouge ? 'Oui' : 'Non'
     ])

@@ -14,6 +14,14 @@ export function labelSaison(now = new Date()) {
 }
 
 // Additionne les lignes du bilan de début de saison (voir debutSaison.js) ; zéros sans bilan.
+// Titulaire inconnu (null) = match importé sans la composition : ni titulaire, ni remplaçant.
+export function titularisations(stats) {
+  const connus = (stats || []).filter(s => s.titulaire != null)
+  const titulaire = connus.filter(s => s.titulaire).length
+  return { connus: connus.length, titulaire, remplacant: connus.length - titulaire }
+}
+export const libelleTitulaire = s => (s.titulaire == null ? '' : s.titulaire ? '· Titu.' : '· Rempl.')
+
 export function totauxDebut(lignes) {
   const t = { matchs: 0, buts: 0, passes: 0, jaunes: 0, rouges: 0 }
   for (const l of lignes || []) for (const k in t) t[k] += l[k] || 0

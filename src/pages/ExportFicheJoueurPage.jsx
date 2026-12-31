@@ -7,7 +7,7 @@ import { ArrowLeft, Printer } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import { computePresenceBreakdown } from '../lib/presenceStats'
-import { labelSaison, bornesSaison } from '../lib/saison'
+import { labelSaison, bornesSaison, titularisations as compterTitularisations } from '../lib/saison'
 import { debutSaisonJoueur } from '../lib/debutSaison'
 
 export default function ExportFicheJoueurPage() {
@@ -51,7 +51,8 @@ export default function ExportFicheJoueurPage() {
     const officiels = (stats || []).filter(s => s.evenements?.match_type !== 'preparation')
     const totalButs = officiels.reduce((s,r) => s+(r.buts||0), deb.buts)
     const totalPD = officiels.reduce((s,r) => s+(r.passes_decisives||0), deb.passes)
-    const titularisations = officiels.filter(s => s.titulaire).length
+    const titu = compterTitularisations(officiels)
+    const titularisations = titu.connus ? titu.titulaire : '—'
     const tempsVals = officiels.map(s => s.temps_jeu).filter(v => v > 0)
     const tempsMoy = tempsVals.length ? Math.round(tempsVals.reduce((a,b) => a+b,0)/tempsVals.length) : 0
     const notes = officiels.map(s => s.note).filter(v => v > 0)

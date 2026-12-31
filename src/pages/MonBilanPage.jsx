@@ -6,7 +6,7 @@ import { Card, PageHeader, Spinner } from '../components/UI'
 import { THEME } from '../theme'
 import { Award, ChevronRight, Trophy, Swords, Heart, Calendar, Radio, Target, CheckCircle2, RefreshCw, Bandage, XCircle } from 'lucide-react'
 import { computePresenceBreakdown } from '../lib/presenceStats'
-import { bornesSaison, labelSaison } from '../lib/saison'
+import { bornesSaison, labelSaison, titularisations } from '../lib/saison'
 import { debutSaisonJoueur } from '../lib/debutSaison'
 import NoteDebutSaison from '../components/NoteDebutSaison'
 import TirsAuButJoueur from '../components/TirsAuButJoueur'
@@ -68,7 +68,8 @@ export default function MonBilanPage() {
     // La note du coach est subjective et réservée à son usage — remplacée ici par le
     // temps de jeu moyen par match, un indicateur objectif utile au joueur.
     const tempsMoyMin = nbDetailles ? Math.round(totalMin / nbDetailles) : '—'
-    const titulaire = (statsData || []).filter(s => s.titulaire).length
+    const titu = titularisations(statsData)
+    const titulaire = titu.connus ? titu.titulaire : '—'
     const cartons = (statsData || []).filter(s => s.carton_jaune).length + deb.jaunes
 
     // RPE

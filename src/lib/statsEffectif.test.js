@@ -185,6 +185,16 @@ describe('bilan de début de saison (totaux SportEasy)', () => {
   it('joueur connu seulement par le bilan : titularisations et temps de jeu inconnus, pas zéro', () => {
     expect(lignes().z).toMatchObject({ matchs: 6, buts: 0, passes: 1, rouges: 1, titu: null, rempl: null, tpsTotal: null })
   })
+  it('matchs importés sans composition : ni titulaire ni remplaçant, buts du bilan comptés par 90 min', () => {
+    const d = {
+      joueurs: [{ id: 'm', groupe: 'B' }],
+      evenements: [1, 2].map(n => ({ id: `b${n}`, type: 'match', match_type: 'championnat', equipe: 'B', date_heure: `2026-10-0${n}T15:00:00Z` })),
+      stats: [1, 2].map(n => ({ joueur_id: 'm', evenement_id: `b${n}`, temps_jeu: 90, buts: null, passes_decisives: 0, titulaire: null })),
+      debuts: [{ joueur_id: 'm', equipe: 'B', matchs: 0, buts: 4, passes: 0, jaunes: 1, rouges: 0 }],
+    }
+    expect(lignesEffectif(d, { debutSaison, maintenant })[0].valeurs)
+      .toMatchObject({ matchs: 2, buts: 4, jaunes: 1, titu: null, rempl: null, tpsMoy: 90, decisif90: 2 })
+  })
   it('ne compte que pour son équipe, et jamais en coupe ou en préparation', () => {
     const d = lignes({ equipe: 'D' })
     expect(d.a).toMatchObject({ matchs: 1, buts: 1 })
