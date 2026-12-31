@@ -13,6 +13,8 @@ export default function SetPasswordPage() {
   const [success, setSuccess] = useState(false)
   const [sessionReady, setSessionReady] = useState(false)
   const [linkError, setLinkError] = useState(null)
+  const [email, setEmail] = useState('')
+  const [envoye, setEnvoye] = useState(false)
 
   useEffect(() => {
     // Un lien d'invitation/reset expiré ou déjà utilisé revient avec une erreur dans le
@@ -21,9 +23,7 @@ export default function SetPasswordPage() {
     // "Vérification du lien..." sans aucun message.
     const hash = window.location.hash
     if (hash.includes('error=')) {
-      const params = new URLSearchParams(hash.replace('#', '?'))
-      const desc = params.get('error_description')
-      setLinkError(desc ? decodeURIComponent(desc.replace(/\+/g, ' ')) : 'Ce lien est invalide ou a expiré.')
+      setLinkError('Il a expiré ou il a déjà été ouvert une fois.')
       return
     }
 
@@ -45,11 +45,24 @@ export default function SetPasswordPage() {
     // Filet de sécurité : si après 10s aucune session ni erreur explicite n'est
     // détectée, on affiche quand même un message plutôt que d'attendre indéfiniment.
     const timeout = setTimeout(() => {
-      if (!ready) setLinkError('Ce lien ne fonctionne pas. Il est peut-être expiré ou déjà utilisé.')
+      if (!ready) setLinkError('Il a peut-être expiré ou déjà été utilisé.')
     }, 10000)
 
     return () => { subscription.unsubscribe(); clearTimeout(timeout) }
   }, [])
+
+  // Lien expiré : le joueur en redemande un lui-même, sans repasser par le coach.
+  async function renvoyerLien(e) {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+      redirectTo: `${window.location.origin}/set-password`
+    })
+    setLoading(false)
+    if (error) setError(error.status === 429 ? 'Trop de demandes : attends quelques minutes puis réessaie.' : "L'envoi n'a pas marché. Vérifie ta connexion et réessaie.")
+    else setEnvoye(true)
+  }
 
   async function handleSave(e) {
     e.preventDefault()
@@ -103,7 +116,23 @@ export default function SetPasswordPage() {
                 <AlertTriangle size={30} color={'var(--danger)'} style={{ marginBottom: 8 }} />
                 <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--danger)', marginBottom: 6 }}>Ce lien ne fonctionne plus</p>
                 <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{linkError}</p>
-                <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 10 }}>Demande au coach de te renvoyer une invitation.</p>
+                {envoye ? (
+                  <p role="status" style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 14, lineHeight: 1.5 }}>
+                    <strong>C'est envoyé !</strong> Ouvre le dernier e-mail reçu dès maintenant (regarde aussi dans les spams). Rien reçu ? L'adresse n'est peut-être pas celle que le club a enregistrée : demande au coach.
+                  </p>
+                ) : (
+                  <form onSubmit={renvoyerLien} style={{ marginTop: 16, textAlign: 'left' }}>
+                    <label htmlFor="email-lien" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+                      Ton e-mail (celui de l'invitation)
+                    </label>
+                    <input id="email-lien" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required
+                      style={{ width: '100%', padding: '10px 12px', border: '1.5px solid var(--border)', borderRadius: 10, fontSize: 16, boxSizing: 'border-box', background: '#FAFAFA', marginBottom: 10 }} />
+                    {error && <p role="alert" style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 10 }}>{error}</p>}
+                    <button type="submit" disabled={loading} style={{ width: '100%', padding: 12, background: 'var(--gradient)', color: '#fff', border: 'none', borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer' }}>
+                      {loading ? 'Envoi...' : 'Recevoir un nouveau lien'}
+                    </button>
+                  </form>
+                )}
               </div>
             ) : !sessionReady ? (
               <div style={{ textAlign: 'center', padding: 20 }}>
