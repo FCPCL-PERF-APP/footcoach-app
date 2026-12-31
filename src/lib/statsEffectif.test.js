@@ -158,10 +158,10 @@ describe('filtre par équipe', () => {
     expect(Object.keys(A)).toEqual(['a', 'b'])
     expect(A.b).toMatchObject({ matchs: 1, buts: 1, intensite: 8, rpeTaux: 100, present: 1 })
   })
-  it('équipe B : seulement ce qui a été fait en B, la présence reste globale', () => {
+  it('équipe B : ses matchs en B, et toutes ses séances quel que soit le groupe du jour', () => {
     const B = pour('B')
     expect(Object.keys(B)).toEqual(['b'])
-    expect(B.b).toMatchObject({ matchs: 1, buts: 2, intensite: null, present: 1 })
+    expect(B.b).toMatchObject({ matchs: 1, buts: 2, intensite: 8, present: 1 })
   })
   it('sans filtre : total des équipes', () => {
     expect(pour('tous').b).toMatchObject({ matchs: 2, buts: 3 })

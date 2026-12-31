@@ -333,8 +333,8 @@ export default function DashboardPage() {
         .lte('date_heure', now.toISOString()).gte('date_heure', il3j),
     ])
 
-    // Séances récentes sans présences saisies (les joueurs répondent sur SportEasy, le
-    // responsable reporte ici) et RPE manquants : présents d'une séance, convoqués d'un
+    // Séances récentes que le responsable n'a pas pointées (moins de 10 présences : des
+    // joueurs ont pu répondre d'eux-mêmes) et RPE manquants : présents d'une séance, convoqués d'un
     // match. Le Footbar est facultatif, donc pas compté.
     let presencesAReporter = [], rpeManquants = 0
     const eventIdsRecents = (eventsRecents || []).map(e => e.id)
@@ -354,8 +354,8 @@ export default function DashboardPage() {
         joueurs: joueursData, presents, convoques: parEvenement(convocsRecentes),
         absents: parEvenement((presRecentes || []).filter(p => p.statut === 'absent' || p.statut === 'blesse')),
       }
-      const rpeFaits = parEvenement(rpesFaits), saisies = parEvenement(presRecentes)
-      presencesAReporter = eventsRecents.filter(e => e.type === 'seance' && !saisies.get(e.id).size)
+      const rpeFaits = parEvenement(rpesFaits), saisies = parEvenement((presRecentes || []).filter(p => p.statut && p.statut !== 'inconnu'))
+      presencesAReporter = eventsRecents.filter(e => e.type === 'seance' && saisies.get(e.id).size < 10)
       for (const ev of eventsRecents) {
         if (ev.type !== 'match' && !presents.get(ev.id).size) continue // présences pas encore reportées
         rpeManquants += attendus(ev, ctx).filter(j => !rpeFaits.get(ev.id).has(j.id)).length

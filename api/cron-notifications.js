@@ -99,8 +99,8 @@ export default async function handler(req, res) {
       // relance automatique dédiée, contrairement au RPE ci-dessus.
     }
 
-    // Plus de rappel « Confirme ta présence » : les joueurs répondent sur SportEasy et le
-    // responsable reporte les présences ici.
+    // Plus de rappel « Confirme ta présence » : le responsable note les présences ici, et
+    // les joueurs peuvent répondre d'eux-mêmes aux séances.
 
     res.status(200).json({ success: true, sent })
   } catch (err) {

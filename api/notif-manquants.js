@@ -27,6 +27,13 @@ const MESSAGES = {
     url: '/mon-suivi',
     tag: 'footbar-rappel'
   }),
+  // Séance : les joueurs répondent dans l'appli (utile s'ils s'entraînent à l'extérieur).
+  presenceSeance: (eventTitre) => ({
+    title: '❓ Seras-tu présent ?',
+    body: `Indique ta présence pour ${eventTitre}. Si tu t'entraînes ailleurs, choisis « Extérieur ».`,
+    url: '/calendrier',
+    tag: 'presence-rappel'
+  }),
   presence: (eventTitre) => ({
     title: '❓ Seras-tu présent ?',
     body: `Le coach attend ta réponse sur SportEasy pour ${eventTitre}.`,

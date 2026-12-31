@@ -4,7 +4,7 @@ import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import { supabase, authHeaders } from '../lib/supabase'
 import { Card, PageHeader, Badge, Button, Select, Textarea, BarChart, Spinner, AlertCard } from '../components/UI'
-import { groupeSurEvenement, suffixeEquipe } from '../lib/groupes'
+import { GROUPES_SEANCE, groupeSurEvenement, suffixeEquipe } from '../lib/groupes'
 import FiltreGroupe from '../components/FiltreGroupe'
 import { THEME } from '../theme'
 import { BarChart3, Users, Hourglass, AlertTriangle, CheckCircle2, MessageSquare, Bell, ClipboardCheck, Save } from 'lucide-react'
@@ -271,7 +271,7 @@ export default function RpePage() {
         }))}
       />
 
-      {parGroupe && <FiltreGroupe valeur={groupe} onChange={setGroupe} compte={compteGroupes} />}
+      {parGroupe && <FiltreGroupe groupes={GROUPES_SEANCE} valeur={groupe} onChange={setGroupe} compte={compteGroupes} />}
 
       {/* Tabs — RPE Coach n'a d'intérêt que sur un match pour l'instant (pas de sens
           côté séance pour le moment), donc masqué sur une séance. */}

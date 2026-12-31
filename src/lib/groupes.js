@@ -1,13 +1,18 @@
 // Groupes seniors. Un match appartient à une équipe (evenements.equipe) ; une séance est
-// collective et chaque présent y a son groupe (presences.groupe). À défaut : le groupe
-// habituel du joueur (joueurs.groupe), sinon A.
+// collective et chaque présent y a son groupe du jour (presences.groupe). Le groupe habituel
+// d'un joueur est joueurs.groupe, A par défaut.
 export const GROUPES_SENIORS = ['A', 'B', 'C', 'D']
 
 export const groupeHabituel = joueur => (GROUPES_SENIORS.includes(joueur?.groupe) ? joueur.groupe : 'A')
 
+// À l'entraînement : 2 groupes d'habitude (A et B), 3 au plus. Les joueurs C et D
+// travaillent avec le B, sauf si le staff les note en C.
+export const GROUPES_SEANCE = ['A', 'B', 'C']
+export const groupeSeanceParDefaut = joueur => (groupeHabituel(joueur) === 'A' ? 'A' : 'B')
+
 export function groupeSurEvenement(ev, joueur, groupePresence) {
   if (ev?.type === 'match') return ev.equipe || 'A'
-  return groupePresence || groupeHabituel(joueur)
+  return GROUPES_SEANCE.includes(groupePresence) ? groupePresence : groupeSeanceParDefaut(joueur)
 }
 
 // Suffixe des titres de match : rien pour l'équipe A, « (B) » pour les autres.

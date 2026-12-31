@@ -16,7 +16,7 @@ const STEPS = [
   {
     icon: Calendar,
     title: 'Ton calendrier',
-    desc: 'Consulte tous les matchs et entraînements à venir. Pour dire si tu viens, réponds toujours sur SportEasy : le staff reporte ensuite les présences ici.',
+    desc: 'Consulte tous les matchs et entraînements à venir. Indique ta présence aux entraînements : Présent, Extérieur si tu t\'entraînes ailleurs, Absent ou Blessé. Pour les matchs, réponds sur SportEasy.',
     color: 'var(--primary)',
     image: 'Agenda'
   },

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { supabase, authHeaders } from '../lib/supabase'
 import { Card, PageHeader, Select, Button, Spinner, BarChart } from '../components/UI'
-import { groupeSurEvenement, suffixeEquipe } from '../lib/groupes'
+import { GROUPES_SEANCE, groupeSurEvenement, suffixeEquipe } from '../lib/groupes'
 import FiltreGroupe from '../components/FiltreGroupe'
 import { THEME } from '../theme'
 import { format, parseISO } from 'date-fns'
@@ -192,7 +192,7 @@ export default function FootbarPage() {
         </select>
       </div>
 
-      {parGroupe && <FiltreGroupe valeur={groupe} onChange={setGroupe} compte={compteGroupes} />}
+      {parGroupe && <FiltreGroupe groupes={GROUPES_SEANCE} valeur={groupe} onChange={setGroupe} compte={compteGroupes} />}
 
       {/* Tabs identiques au RPE */}
       <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>

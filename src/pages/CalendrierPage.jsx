@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { GROUPES_SENIORS, suffixeEquipe, dansEquipe, equipeParDefaut } from '../lib/groupes'
+import { GROUPES_SENIORS, groupeSeanceParDefaut, suffixeEquipe, dansEquipe, equipeParDefaut } from '../lib/groupes'
 import { useEquipeVue } from '../hooks/useEquipeVue'
 import FiltreGroupe from '../components/FiltreGroupe'
 import { supabase, authHeaders } from '../lib/supabase'
@@ -9,12 +9,12 @@ import { libelleMatch } from '../lib/matchJoueur'
 import { compterPresences } from '../lib/agendaDetails'
 import { useDetailsAgenda } from '../hooks/useDetailsAgenda'
 import SuiviRetoursCard from '../components/SuiviRetoursCard'
-import { flushQueue, getQueueCount } from '../lib/offlineQueue'
+import { upsertOrQueue, flushQueue, getQueueCount } from '../lib/offlineQueue'
 import { useAuth } from '../hooks/useAuth'
 import { avecJoueurs } from '../lib/joueursEquipe'
 import { Card, Badge, Button, Input, Select, Spinner, Textarea } from '../components/UI'
 import { THEME, CAT_COLORS } from '../theme'
-import { format, parseISO, isAfter } from 'date-fns'
+import { format, parseISO, isAfter, addDays } from 'date-fns'
 import { fr } from 'date-fns/locale'
 import {
   CalendarDays, CalendarRange, ClipboardList, Repeat, Plus, X, Pencil, Trash2, MapPin, Clock, Send, Hourglass,
@@ -65,8 +65,7 @@ export default function CalendrierPage() {
       .then(({ data }) => setMesConvocations(new Set((data || []).map(c => c.evenement_id))), () => {})
   }, [joueurId])
 
-  // Envoie les présences encore en attente sur ce téléphone, saisies hors-ligne du temps où
-  // les joueurs répondaient ici.
+  // Envoie les présences saisies hors-ligne (au stade, sans réseau) dès que la page se charge.
   useEffect(() => {
     if (!isJoueur) return
     flushQueue('presences').then(() => setQueueCount(getQueueCount('presences')))
@@ -658,8 +657,6 @@ function EventCard({ ev, details, majDetails, isCoach, isAdjoint, isJoueur, navi
   )
 }
 
-// Statut du joueur, en lecture seule : les réponses se font sur SportEasy, le staff reporte
-// ici qui était présent.
 const STATUTS_JOUEUR = {
   present:   { label: 'Présent',   icon: CheckCircle2, bg: 'var(--success-bg)', color: 'var(--success)' },
   exterieur: { label: 'Extérieur', icon: RefreshCw,    bg: 'var(--primary-bg)', color: 'var(--primary)' },
@@ -667,21 +664,73 @@ const STATUTS_JOUEUR = {
   blesse:    { label: 'Blessé',    icon: Bandage,      bg: 'var(--warning-bg)', color: 'var(--warning)' },
 }
 
+// Séance : le joueur répond ici jusqu'au soir même, ou dans la semaine qui suit si rien n'est
+// noté ; ensuite le statut est en lecture seule, le staff ayant le dernier mot. Match : les
+// réponses se font sur SportEasy, statut toujours en lecture seule.
 function JoueurEventActions({ ev, navigate, profile, convoque, details, majDetails }) {
+  const [saving, setSaving] = useState(false)
+  const [enAttente, setEnAttente] = useState(false)
+  const [vientDeRepondre, setVientDeRepondre] = useState(false) // peut encore corriger
   if (!details?.maPresence) return <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>Chargement...</p>
   const { statut, motif } = details.maPresence
   const s = STATUTS_JOUEUR[statut]
   const Icone = s?.icon
+  const estMatch = ev.type === 'match'
+  const debut = parseISO(ev.date_heure)
+  const finDuJour = new Date(); finDuJour.setHours(23, 59, 59, 999)
+  const debutDuJour = new Date(); debutDuJour.setHours(0, 0, 0, 0)
+  const passe = debut < debutDuJour
+  const peutRepondre = !estMatch && (!passe || vientDeRepondre || (!s && debut >= addDays(debutDuJour, -7)))
 
   // RPE, Footbar et forme : le jour même ou après, sauf absent ou blessé, et seulement pour
-  // les convoqués d'un match. N'attend pas que le staff ait reporté les présences.
-  const finDuJour = new Date(); finDuJour.setHours(23, 59, 59, 999)
-  const peutRemplir = parseISO(ev.date_heure) <= finDuJour && statut !== 'absent' && statut !== 'blesse'
-    && (ev.type !== 'match' || convoque === true)
+  // les convoqués d'un match. N'attend pas que la présence soit notée.
+  const peutRemplir = debut <= finDuJour && statut !== 'absent' && statut !== 'blesse' && (!estMatch || convoque === true)
+
+  async function enregistrer(nouveau, nouveauMotif = '') {
+    if (!profile?.id || saving) return
+    setSaving(true)
+    try {
+      const { queued } = await upsertOrQueue('presences', {
+        evenement_id: ev.id, joueur_id: profile.id, statut: nouveau, motif: nouveauMotif.trim() || null,
+        groupe: nouveau === 'present' ? groupeSeanceParDefaut(profile) : null,
+      }, 'evenement_id,joueur_id')
+      majDetails(ev.id, { maPresence: { statut: nouveau, motif: nouveauMotif } })
+      setEnAttente(queued)
+      setVientDeRepondre(true)
+    } catch (err) {
+      alert('Ta présence n\'a pas pu être enregistrée : ' + err.message)
+    }
+    setSaving(false)
+  }
 
   return (
     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '0.5px solid var(--bg-secondary)' }}>
-      {s ? (
+      {peutRepondre ? (
+        <>
+          <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>Ma présence à l'entraînement :</p>
+          <div style={{ display: 'flex', gap: 5 }}>
+            {Object.entries(STATUTS_JOUEUR).map(([cle, x]) => {
+              const actif = statut === cle
+              return (
+                <button key={cle} onClick={() => !actif && enregistrer(cle)} disabled={saving} aria-pressed={actif} style={{
+                  flex: 1, minWidth: 0, padding: '9px 2px', borderRadius: 8, fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap',
+                  border: `1.5px solid ${actif ? x.color : 'var(--border)'}`, background: actif ? x.bg : 'transparent',
+                  color: actif ? x.color : 'var(--text-secondary)', fontWeight: actif ? 700 : 500,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3,
+                }}><x.icon size={12} /> {x.label}</button>
+              )
+            })}
+          </div>
+          {statut === 'absent' && (
+            <input key={ev.id} defaultValue={motif} onBlur={e => e.target.value !== motif && enregistrer('absent', e.target.value)}
+              aria-label="Motif de l'absence" placeholder="Motif (optionnel)"
+              style={{ width: '100%', marginTop: 6, padding: '6px 10px', border: '0.5px solid var(--border)', borderRadius: 8, fontSize: 11, outline: 'none', boxSizing: 'border-box', background: 'var(--bg-card)', color: 'var(--text-primary)' }} />
+          )}
+          <p style={{ fontSize: 11, color: enAttente ? 'var(--warning)' : 'var(--text-muted)', marginTop: 6 }}>
+            {enAttente ? 'Pas de réseau : ta réponse partira automatiquement.' : !s ? 'Tu t\'entraînes ailleurs ? Choisis « Extérieur ».' : null}
+          </p>
+        </>
+      ) : s ? (
         <p style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           Ma présence :
           <span style={{ background: s.bg, color: s.color, fontWeight: 600, borderRadius: 20, padding: '3px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -691,7 +740,7 @@ function JoueurEventActions({ ev, navigate, profile, convoque, details, majDetai
         </p>
       ) : (
         <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          {parseISO(ev.date_heure) < new Date() ? 'Présence pas encore reportée par le staff.' : 'Réponds sur SportEasy : le staff reporte ensuite ta présence ici.'}
+          {debut < new Date() ? 'Présence non renseignée.' : 'Réponds sur SportEasy : le staff reporte ensuite ta présence ici.'}
         </p>
       )}
 

@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { supabase, authHeaders } from '../lib/supabase'
 import { Card, Button, Spinner, Avatar } from '../components/UI'
 import FiltreGroupe from '../components/FiltreGroupe'
-import { GROUPES_SENIORS, groupeHabituel, groupeSurEvenement } from '../lib/groupes'
+import { GROUPES_SEANCE, groupeHabituel, groupeSurEvenement } from '../lib/groupes'
 import { THEME } from '../theme'
 import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
@@ -34,7 +34,7 @@ const FORMES = {
   fatigue: { color: 'var(--danger)', label: 'Fatigué' },
 }
 
-// Pointage rapide d'une séance : une ligne par joueur, un seul geste (A, B, C, D = présent).
+// Pointage rapide d'une séance : une ligne par joueur, un seul geste (A, B, C = présent).
 function LigneSeance({ joueur: j, statut, groupe, motif, forme, onChoix, onMotif }) {
   const bouton = (actif, st, contenu, titre, action, flex = 1) => (
     <button key={titre} onClick={action} aria-label={`${titre} — ${j.nom} ${j.prenom}`} aria-pressed={actif} style={{
@@ -51,7 +51,7 @@ function LigneSeance({ joueur: j, statut, groupe, motif, forme, onChoix, onMotif
         {forme && <span style={{ fontSize: 10, fontWeight: 400, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Circle size={7} fill={forme.color} color={forme.color} /> {forme.label}</span>}
       </p>
       <div style={{ display: 'flex', gap: 5 }}>
-        {GROUPES_SENIORS.map(g => bouton(groupe === g, STATUTS.present, g, `Présent groupe ${g}`, () => onChoix('present', g)))}
+        {GROUPES_SEANCE.map(g => bouton(groupe === g, STATUTS.present, g, `Présent groupe ${g}`, () => onChoix('present', g)))}
         <span style={{ width: 4 }} />
         {['exterieur', 'absent', 'blesse'].map(k => bouton(statut === k, STATUTS[k], { exterieur: 'Ext.', absent: 'Abs.', blesse: 'Bl.' }[k], STATUTS[k].label, () => onChoix(k), 1.1))}
       </div>
@@ -82,6 +82,9 @@ export default function PresencesMatchPage() {
   // Ignore une réponse devenue obsolète si le coach navigue vers un autre événement
   // avant qu'elle ne revienne.
   const eventIdRef = useRef(eventId)
+  // Présences telles que chargées : on n'enregistre que ce que le staff a changé, pour ne pas
+  // effacer la réponse d'un joueur arrivée pendant le pointage.
+  const chargees = useRef({})
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- vérifié : recharge uniquement quand ces valeurs changent
   useEffect(() => { eventIdRef.current = eventId; loadData() }, [eventId])
@@ -125,6 +128,7 @@ export default function PresencesMatchPage() {
         if (!presMap[j.id]) presMap[j.id] = { statut: 'inconnu', motif: '' }
       }
     }
+    chargees.current = presMap
     setPresences(presMap)
     setLoading(false)
   }
@@ -133,7 +137,7 @@ export default function PresencesMatchPage() {
     setPresences(p => ({ ...p, [joueurId]: { statut, motif: statut === 'absent' ? (p[joueurId]?.motif || '') : '' } }))
   }
 
-  // Séance : toucher A/B/C/D note le joueur présent dans ce groupe ; retoucher le choix
+  // Séance : toucher A/B/C note le joueur présent dans ce groupe ; retoucher le choix
   // actif l'annule (retour à « Inconnu »).
   function choisir(joueurId, statut, groupeJour = null) {
     setPresences(p => {
@@ -156,7 +160,10 @@ export default function PresencesMatchPage() {
     // Upsert (une ligne par joueur, clé evenement_id+joueur_id) plutôt qu'un
     // delete()+insert() — cf. supabase-offline-upsert-motif.sql pour la contrainte
     // d'unicité qui rend ça possible.
-    const rows = Object.entries(presences).map(([joueur_id, { statut, motif, groupe: g }]) => ({
+    const rows = Object.entries(presences).filter(([id, p]) => {
+      const avant = chargees.current[id] || {}
+      return ['statut', 'motif', 'groupe'].some(k => (p[k] || null) !== (avant[k] || null))
+    }).map(([joueur_id, { statut, motif, groupe: g }]) => ({
       evenement_id: eventId, joueur_id, statut, motif: statut === 'absent' && motif ? motif : null,
       ...(estSeance ? { groupe: statut === 'present' ? g || null : null } : {}),
     }))
@@ -168,16 +175,17 @@ export default function PresencesMatchPage() {
         return
       }
     }
+    chargees.current = presences
     setSaving(false)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
 
-  // Groupe du jour d'un présent, sinon son groupe habituel.
+  // Groupe du jour d'un présent, sinon celui proposé par défaut.
   const groupeDe = j => groupeSurEvenement({ type: 'seance' }, j, presences[j.id]?.groupe)
   // Le filtre porte sur le groupe habituel : une ligne ne disparaît pas quand on change son groupe du jour.
   const compteGroupes = convocations.reduce((c, { joueurs: j }) => { const g = groupeHabituel(j); return { ...c, [g]: (c[g] || 0) + 1 } }, { tous: convocations.length })
-  const presentsDuJour = GROUPES_SENIORS.map(g => [g, convocations.filter(({ joueurs: j }) => presences[j.id]?.statut === 'present' && groupeDe(j) === g).length])
+  const presentsDuJour = GROUPES_SEANCE.map(g => [g, convocations.filter(({ joueurs: j }) => presences[j.id]?.statut === 'present' && groupeDe(j) === g).length])
   const statuts = Object.values(presences).map(p => p.statut)
   const nbPresents    = statuts.filter(s => s === 'present').length
   const nbExterieurs  = statuts.filter(s => s === 'exterieur').length
@@ -202,7 +210,7 @@ export default function PresencesMatchPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify({
-          type: 'presence',
+          type: estSeance ? 'presenceSeance' : 'presence',
           eventTitre: event?.titre,
           joueurIds: indecis.map(c => c.joueurs.id)
         })

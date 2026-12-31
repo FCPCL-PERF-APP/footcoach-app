@@ -6,9 +6,11 @@ describe('groupes seniors', () => {
     expect(groupeSurEvenement({ type: 'match', equipe: 'B' }, { groupe: 'A' }, 'C')).toBe('B')
     expect(groupeSurEvenement({ type: 'match' }, { groupe: 'B' })).toBe('A')
   })
-  it('séance : groupe du jour, sinon groupe habituel, sinon A', () => {
+  it('séance : groupe du jour (A, B ou C), sinon A pour la A et B pour les autres', () => {
     expect(groupeSurEvenement({ type: 'seance', equipe: 'A' }, { groupe: 'B' }, 'C')).toBe('C')
     expect(groupeSurEvenement({ type: 'seance', equipe: 'A' }, { groupe: 'B' })).toBe('B')
+    expect(['A', 'C', 'D', null].map(groupe => groupeSurEvenement({ type: 'seance' }, { groupe }))).toEqual(['A', 'B', 'B', 'A'])
+    expect(groupeSurEvenement({ type: 'seance' }, { groupe: 'D' }, 'D')).toBe('B')
     expect(groupeHabituel({ groupe: 'E' })).toBe('A')
     expect(groupeHabituel(undefined)).toBe('A')
   })

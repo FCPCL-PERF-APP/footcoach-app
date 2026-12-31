@@ -184,13 +184,14 @@ function statsFootbar(lignes, p) {
 // des tables, les lignes hors de ces événements sont ignorées.
 //
 // `equipe` (A-D) : ne garde que ce qui a été fait avec ce groupe (matchs de l'équipe, RPE,
-// Footbar et forme des séances suivies dans ce groupe) et les joueurs de ce groupe ou y ayant
-// joué ou travaillé. Présences, charge, blessures et physique restent ceux du joueur entier.
+// Footbar et forme des séances) et les joueurs de ce groupe ou y ayant joué ou travaillé. Pour
+// une séance, un joueur compte dans son groupe habituel et dans son groupe du jour. Présences, charge, blessures et physique restent ceux du joueur entier.
 export function lignesEffectif(d, { filtreMatch = 'officiels', debutSaison, maintenant = new Date(), equipe = 'tous' }) {
   const ev = new Map((d.evenements || []).map(e => [e.id, e]))
   const parId = new Map((d.joueurs || []).map(j => [j.id, j]))
   const groupeSeance = new Map((d.presences || []).filter(p => p.groupe).map(p => [`${p.evenement_id}:${p.joueur_id}`, p.groupe]))
   const duGroupe = (e, joueurId) => equipe === 'tous'
+    || (e.type === 'seance' && groupeHabituel(parId.get(joueurId)) === equipe)
     || groupeSurEvenement(e, parId.get(joueurId), groupeSeance.get(`${e.id}:${joueurId}`)) === equipe
   const garder = (lignes, test) => (lignes || []).filter(l => ev.has(l.evenement_id) && test(ev.get(l.evenement_id)) && duGroupe(ev.get(l.evenement_id), l.joueur_id))
   const match = e => matchRetenu(e, filtreMatch)
